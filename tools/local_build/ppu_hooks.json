@@ -4,13 +4,73 @@
     {
       "file": "ppu_recomp_000.cpp",
       "input_sha256": "69499d303acd84b752a43001f82d1e160e927505d23a53b733ac059e2eceb44f",
-      "output_sha256": "2dcd393b020081fcf9956ab700cbdf26fc542e19b33d801333a6541b2cd07b62",
+      "output_sha256": "ebe3192ad4e2e8c14b606b9dd1eb7dd680ee7b5bf45c4276a69fed530a831d6e",
       "edits": [
         {
           "start": 2,
           "remove": 0,
           "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
           "insert": "#include \"../battle_voice_subtitles.h\"\n#include \"../realtime_step.h\"\n"
+        },
+        {
+          "start": 3664,
+          "remove": 0,
+          "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "insert": "        uint32_t macross_door_track = 0;\n        int32_t macross_door_cursor = -1;\n"
+        },
+        {
+          "start": 3704,
+          "remove": 0,
+          "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "insert": "        // Reuse fractional progress when the track matches the actor's integer cursor.\n        macross_door_track = (uint32_t)ctx->gpr[9];\n        macross_door_cursor = (int32_t)ctx->gpr[8];\n        if (macross_door_track != 0 && macross_door_cursor >= 0) {\n            const uint32_t raw_frame = vm_read32(macross_door_track + 0x4);\n            float frame;\n            memcpy(&frame, &raw_frame, sizeof(frame));\n            if (frame >= ctx->fpr[0] && frame < ctx->fpr[0] + 1.0)\n                ctx->fpr[0] = frame;\n        }\n"
+        },
+        {
+          "start": 3720,
+          "remove": 0,
+          "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "insert": "        // Latch the existing frame-12 handoff if this update stepped over it.\n        if (macross_door_track != 0 && ctx->gpr[9] == macross_door_track &&\n            macross_door_cursor >= 0 && macross_door_cursor < 12 &&\n            ctx->fpr[0] >= 12.0 && isfinite(ctx->fpr[0]))\n            ctx->fpr[0] = 12.0;\n"
+        },
+        {
+          "start": 3928,
+          "remove": 0,
+          "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "insert": "        uint32_t macross_secret_track = 0;\n        float macross_secret_before = -1.0f;\n        bool macross_secret_crossed = false;\n"
+        },
+        {
+          "start": 3947,
+          "remove": 0,
+          "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "insert": "        if (ctx->gpr[9] != 0 && ctx->fpr[31] > 0.0 && isfinite(ctx->fpr[31])) {\n            const uint32_t animation = (uint32_t)ctx->gpr[9];\n            const int32_t index = (int32_t)ctx->gpr[0];\n            const uint32_t tracks = vm_read32(animation + 0x10);\n            if (tracks != 0 && index >= 0 && index < (int32_t)vm_read32(animation + 0xC)) {\n                macross_secret_track = tracks + (uint32_t)index * 0x28;\n                const uint32_t raw_frame = vm_read32(macross_secret_track + 0x4);\n                memcpy(&macross_secret_before, &raw_frame, sizeof(macross_secret_before));\n            }\n        }\n"
+        },
+        {
+          "start": 3968,
+          "remove": 0,
+          "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "insert": "        // An advancing loop can pass frame 120 and wrap in the same update.\n        if (macross_secret_track != 0 && ctx->gpr[9] == macross_secret_track &&\n            macross_secret_before >= 0.0f && macross_secret_before < 120.0f && isfinite(ctx->fpr[0])) {\n            macross_secret_crossed = ctx->fpr[0] >= 120.0;\n            if (ctx->fpr[0] >= 0.0 && ctx->fpr[0] < macross_secret_before &&\n                vm_read32(macross_secret_track + 0x14) != 0) {\n                const uint32_t raw_end = vm_read32(macross_secret_track + 0x10);\n                float end;\n                memcpy(&end, &raw_end, sizeof(end));\n                macross_secret_crossed = end >= 120.0f && isfinite(end);\n            }\n        }\n"
+        },
+        {
+          "start": 3973,
+          "remove": 1,
+          "removed_sha256": "d59b9ba97f9a4cbd8f6d49197be0000d04943e2bca70609bbd10db56f4d05d33",
+          "insert": "        if (!((ctx->cr >> 1) & 1) && !macross_secret_crossed) goto loc_00013274;\n"
+        },
+        {
+          "start": 4845,
+          "remove": 0,
+          "removed_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "insert": "        double macross_fold_frame = -1.0;\n"
+        },
+        {
+          "start": 4895,
+          "remove": 1,
+          "removed_sha256": "5382b51a57068da79efa8b911770087e7c4c6aac019a4d3473fdb6b0fc16959d",
+          "insert": "        { uint32_t tmp = vm_read32(ctx->gpr[9] + 0x4); float ftmp; memcpy(&ftmp, &tmp, 4); ctx->fpr[0] = macross_fold_frame = ftmp; }\n"
+        },
+        {
+          "start": 4921,
+          "remove": 1,
+          "removed_sha256": "e5d337a044c72d4411af51621be590baffb84d15c793a5f32141cbaf37df89c7",
+          "insert": "        // Preserve fractions on the advancing branch. The game's loop restart stays at frame 4.\n        ctx->fpr[0] = macross_fold_frame >= 0.0 && macross_fold_frame <= 2147483647.0\n            ? macross_fold_frame : ppu_frsp(ctx->fpr[13]);\n"
         },
         {
           "start": 30400,

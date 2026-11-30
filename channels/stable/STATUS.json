@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-26T16:45:01.519466+00:00",
+  "updated_at": "2026-11-30T16:34:48.732490+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.4.0"
+      "version": "0.4.1"
     },
     "launcher": {
       "version": "0.3.10"
@@ -25,15 +25,15 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.4.0",
+        "version": "0.4.1",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.4.0",
+        "version": "0.4.1",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.4.0",
+        "version": "0.4.1",
         "text_revision": "corrections-1980"
       }
     }
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.4.1",
+      "component": "game",
+      "version": "0.4.1",
+      "title": {
+        "ko": "자동문과 워프 장치 동작 수정",
+        "en": "Door and warp-device timing fixes"
+      },
+      "body": {
+        "ko": "고프레임 자동문·워프 장치와 긴 프레임의 숨겨진 문 전환을 수정했습니다.",
+        "en": "Fixed high-frame-rate automatic doors and warp devices, and hidden-door transitions on long frames."
+      }
+    },
     {
       "id": "launcher-0.3.10",
       "component": "launcher",

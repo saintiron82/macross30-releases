@@ -1,0 +1,34 @@
+{
+  "baseline_sha256": "833d786470f25124be8a15578bcebc868400a414ac7166e9bddc659fb9814849",
+  "candidate_sha256": "65cfb0c0f93c1274a8b95a846fe4f66177b02f02028859e90c1f6987220e9e12",
+  "guest_callbacks": [
+    "00012DE0",
+    "00013170",
+    "00013DDC"
+  ],
+  "replaced_object": "ppu_recomp_000.cpp.obj",
+  "original_object_sha256": "718ac09323407f4729949b18b6247f6488d83cf8cebc7a6d21756b51c65a70a2",
+  "candidate_object_sha256": "2646558b164e8afd37b9a70a09d871bfcbdc49477ebcb3570cd380c14c13c54c",
+  "public_exe_sha256": "54ec4032cfeda0722b9f424abf8df98190d574ac82b660de4f941194fdf3bf52",
+  "pe_review": {
+    "pdb_paths_generalized": 1,
+    "changed_bytes": 112,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "0dc298705295cd0f111b909848882be2d620ee7c637cf4be20b0ec26e68cb505"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "65cfb0c0f93c1274a8b95a846fe4f66177b02f02028859e90c1f6987220e9e12",
+    "after_sha256": "54ec4032cfeda0722b9f424abf8df98190d574ac82b660de4f941194fdf3bf52"
+  },
+  "source_commit": "67c09bb305ed26631c3f9cf1987034d4187bdc0c",
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ]
+}

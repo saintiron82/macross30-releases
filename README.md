@@ -6,7 +6,7 @@
 
 **[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/launcher-v0.3.10/Macross30-launcher-0.3.10.zip)**
 
-게임 / Game **0.4.0** · 런처 / Launcher **0.3.10**
+게임 / Game **0.4.1** · 런처 / Launcher **0.3.10**
 
 **[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/launcher-v0.3.10) · [Discord](https://discord.gg/WqaaJ6hTmY)
 
