@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-30T16:34:48.732490+00:00",
+  "updated_at": "2026-12-01T15:49:36.298252+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.4.1"
     },
     "launcher": {
-      "version": "0.3.10"
+      "version": "0.3.11"
     },
     "language_packs": {
       "ko-KR": {
@@ -56,16 +56,33 @@
   ],
   "patch_notes": [
     {
+      "id": "launcher-0.3.11",
+      "component": "launcher",
+      "version": "0.3.11",
+      "title": {
+        "ko": "런처 0.3.11 — 설치 관리와 언어 전환 개선",
+        "en": "Launcher 0.3.11 — Installation and language switching",
+        "ja": "ランチャー0.3.11 — インストール管理と言語切り替えの改善"
+      },
+      "body": {
+        "ko": "런처 관리·게임 실행·커뮤니티를 한 화면의 위·가운데·아래에 배치했습니다. 설치 관리에서 ISO 설정, 세이브 폴더 열기, 게임 파일 검증과 이전 설치 자료 정리를 할 수 있습니다. 세이브가 있으면 정리 전에 런처 자동 백업과 개인 백업을 확인합니다. 간소화 설치에서 같은 게임 버전의 플레이 언어를 바꿀 때 게임팩을 다시 받지 않고 내용이 같은 파일을 재사용합니다. 게임 설치 기록이 없는 폴더에서는 검증과 정리 버튼을 비활성화하고 안내를 표시합니다.",
+        "en": "Launcher controls, game launch and community links are arranged on one screen. Installation brings together ISO settings, the save folder, game file verification and cleanup of older installations. When saves exist, cleanup verifies automatic and personal backups first. Compact installations reuse matching files and skip the game package download when switching play languages within the same game version. Folders without an installation record show guidance and disable verification and cleanup.",
+        "ja": "ランチャー管理、ゲーム起動、コミュニティを一画面の上段・中段・下段にまとめました。インストール管理からISO設定、セーブフォルダー、ゲームファイルの検証、旧ファイルの整理を開けます。セーブがある場合は自動バックアップと個人用バックアップを確認してから整理します。簡素化されたインストールでは、同じゲームバージョンでプレイ言語を変更した際に共通ファイルを再利用し、ゲームパックの再ダウンロードを省きます。 インストール記録がないフォルダーでは案内を表示し、検証と整理を無効にします。"
+      }
+    },
+    {
       "id": "game-0.4.1",
       "component": "game",
       "version": "0.4.1",
       "title": {
-        "ko": "자동문과 워프 장치 동작 수정",
-        "en": "Door and warp-device timing fixes"
+        "ko": "본편 0.4.1 — 자동문과 워프 장치 동작 수정",
+        "en": "Game 0.4.1 — Door and warp-device timing fixes",
+        "ja": "ゲーム本編 0.4.1 — 自動ドアとワープ装置のタイミング修正"
       },
       "body": {
         "ko": "고프레임 자동문·워프 장치와 긴 프레임의 숨겨진 문 전환을 수정했습니다.",
-        "en": "Fixed high-frame-rate automatic doors and warp devices, and hidden-door transitions on long frames."
+        "en": "Fixed high-frame-rate automatic doors and warp devices, and hidden-door transitions on long frames.",
+        "ja": "高フレームレート時の自動ドアとワープ装置の動作、およびフレーム時間が長いときの隠し扉の切り替えを修正しました。"
       }
     },
     {

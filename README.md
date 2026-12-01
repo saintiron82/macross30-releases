@@ -4,11 +4,11 @@
 
 720p~4K · 게임 0.4.0 최대 프레임 설정: 30 / 60 / 무제한.
 
-**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/launcher-v0.3.10/Macross30-launcher-0.3.10.zip)**
+**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/launcher-v0.3.11/Macross30-launcher-0.3.11.zip)**
 
-게임 / Game **0.4.1** · 런처 / Launcher **0.3.10**
+게임 / Game **0.4.1** · 런처 / Launcher **0.3.11**
 
-**[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/launcher-v0.3.10) · [Discord](https://discord.gg/WqaaJ6hTmY)
+**[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/launcher-v0.3.11) · [Discord](https://discord.gg/WqaaJ6hTmY)
 
 ZIP 압축 해제 → `Macross30Launcher.exe` 실행 → 플레이 언어 선택 → **플레이/업데이트** → 첫 설치 시 본인 정품에서 직접 덤프한 지원 일본판 ISO 선택.
 

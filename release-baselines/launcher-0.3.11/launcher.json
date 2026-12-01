@@ -1,0 +1,17 @@
+{
+  "launcher": {
+    "version": "0.3.11",
+    "sha256": "21d2ca78bc3859b3b24671c199cc0d00dea526e202ef3368fc695d875469822e",
+    "bytes": 16850703,
+    "file": "Macross30Launcher-0.3.11.exe"
+  },
+  "zip": {
+    "file": "Macross30-launcher-0.3.11.zip",
+    "bytes": 16578102,
+    "sha256": "9ab3ce325e3b3cc639ff1d762dbcba601489878f01dc9e6597179998ddecb0b7"
+  },
+  "game": "0.4.1",
+  "stable_base": "80b099a3996322de70217558058ea78c98fa91c0",
+  "automatic_updater_asset": "v0.3.11/Macross30Launcher-0.3.11.exe",
+  "release_asset": "launcher-v0.3.11/Macross30Launcher-0.3.11.exe"
+}
