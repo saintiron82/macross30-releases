@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-03T12:51:10.786753+00:00",
+  "updated_at": "2026-12-03T23:16:56.583511+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.5.0"
     },
     "launcher": {
-      "version": "0.3.12"
+      "version": "0.3.13"
     },
     "language_packs": {
       "ko-KR": {
@@ -55,6 +55,21 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.13",
+      "component": "launcher",
+      "version": "0.3.13",
+      "title": {
+        "ko": "런처 0.3.13 · 0.5.0 업데이트와 원본 ISO 확인",
+        "en": "Launcher 0.3.13 · Game 0.5.0 update and original ISO verification",
+        "ja": "ランチャー 0.3.13 · ゲーム0.5.0への更新と原本ISOの確認"
+      },
+      "body": {
+        "ko": "0.5.0의 기체 재질팩이 업데이트나 새 설치에서 거부되는 오류를 수정했습니다. 정리 시 구형 실행 명령을 인식하지 못하면 해당 버전의 검증된 명령으로 복구합니다. 플레이할 때마다 설치 시 등록한 원본 ISO의 SHA-256을 비교합니다. 확인 기록이 없는 설치는 처음 플레이할 때 현재 원본 ISO를 등록합니다.",
+        "en": "Fixed the rejection of the 0.5.0 aircraft material pack during updates and new installs. Cleanup can restore the verified launch command for the installed release when it encounters an unsupported older command. Each launch checks the original ISO against its registered SHA-256. Older installs without a record register the current original ISO at first play.",
+        "ja": "更新や新規インストール時に0.5.0の機体マテリアルパックが拒否される問題を修正しました。整理中に未対応の起動コマンドを検出した場合は、導入済みバージョンの検証済みコマンドを復元します。起動時に登録済みのSHA-256と原本ISOを照合し、記録がなければ初回に登録します。"
+      }
+    },
     {
       "id": "game-0.5.0",
       "component": "game",

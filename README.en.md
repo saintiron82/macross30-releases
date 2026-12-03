@@ -4,19 +4,19 @@ See the installed and next game versions, and switch using game files and langua
 
 720p to 4K. Game 0.4.0 frame limits: 30 FPS, 60 FPS or Unlimited.
 
-**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.12/Macross30-launcher-0.3.12.zip)**
+**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.13/Macross30-launcher-0.3.13.zip)**
 
-Game **0.5.0** · Launcher **0.3.12** · Windows x64 test release.
+Game **0.5.0** · Launcher **0.3.13** · Windows x64 test release.
 
 ## Install and play
 
-1. Download `Macross30-launcher-0.3.12.zip` and extract it to a folder.
+1. Download `Macross30-launcher-0.3.13.zip` and extract it to a folder.
 2. Run `Macross30Launcher.exe`.
 3. Choose **English** as your play language. The launcher display language and game language are separate settings.
 4. Press **Play/Update** and approve the required downloads. The launcher installs the common program and the selected language pack.
 5. For first setup, select the supported Japanese Macross 30 ISO dumped from your own legitimate copy, and follow the installation prompts.
 6. If the ISO is encrypted, open **ISO settings** and select a `.dkey` or `.key` file you prepared that matches your image.
-7. Start the game. Existing installations and settings are reused where supported. If you are asked for an installation folder or ISO, choose your own installation and original dump.
+7. Start the game. Existing installations and settings are reused where supported. The launcher checks the original ISO against the SHA-256 registered at setup every time you play. If you move the ISO, select its new location in **ISO settings**.
 
 The common program package contains a precompiled Windows game executable. Required original data, including the original EBOOT, is prepared locally from the user's ISO. The launcher manages the language pack; do not extract the English pack over an existing installation manually.
 

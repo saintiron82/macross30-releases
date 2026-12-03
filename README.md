@@ -4,13 +4,15 @@
 
 720p~4K · 게임 0.4.0 최대 프레임 설정: 30 / 60 / 무제한.
 
-**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.12/Macross30-launcher-0.3.12.zip)**
+**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.13/Macross30-launcher-0.3.13.zip)**
 
-게임 / Game **0.5.0** · 런처 / Launcher **0.3.12**
+게임 / Game **0.5.0** · 런처 / Launcher **0.3.13**
 
 **[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/v0.5.0) · [Discord](https://discord.gg/WqaaJ6hTmY)
 
 ZIP 압축 해제 → `Macross30Launcher.exe` 실행 → 플레이 언어 선택 → **플레이/업데이트** → 첫 설치 시 본인 정품에서 직접 덤프한 지원 일본판 ISO 선택.
+
+플레이할 때마다 런처가 설치 시 등록한 원본 ISO의 SHA-256을 확인합니다. ISO를 다른 폴더나 드라이브로 옮겼다면 **ISO 설정**에서 새 위치를 선택하세요.
 
 암호화된 ISO는 해당 이미지에 맞는 복호화 키가 필요합니다. 런처의 **ISO 설정**에서 직접 준비한 `.dkey` 또는 `.key` 파일을 선택하세요.
 
