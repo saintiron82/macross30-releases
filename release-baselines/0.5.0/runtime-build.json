@@ -1,0 +1,42 @@
+{
+  "reviewed_exe_sha256": "490b5b14dfd1d7656f7988817b3811bb41647e262de667cca26a6ae8f0f1d024",
+  "graphics_commit": "77d696bd0aa8cdbae6610e0b7105632e8eda0ecf",
+  "catalog_source": "3d06ddb22fce7b4babb11a22f4c7b16f641ce20db394b0e9046d882c2bd9f4a4",
+  "graphics_inputs": {
+    "rsx_null_backend.c": "c61b73872b9651d2eef431218e5d4ab5bcaccd422f37430133d5736ee6715a74",
+    "macross_fps_limit.h": "beff15b280e38a0348bcc1113e6c8bb86a0d7b707d89270cbeee4c4c681ebc8c",
+    "macross_ui_language.h": "4eff8cf9dbb1d217c2520cf72e6b056c1fd18e80a6fd926bcc1f90bb0af60f72",
+    "macross_ui_strings.def": "79b9693a264999ec75baa1b67453c8d2437c9aef75d48fc1380ca171bb185f72",
+    "macross_ui_es.def": "503c6c9bb7ec1060352471c6a3b8e98af2f3faacd6487a38c2b9ac3e4f4dce0e",
+    "macross_ui_ru.def": "888e0abef13bab0b9f9372064356b94e954f7053b1f041620b83817fc91c54ef",
+    "savedlg_strings.def": "97fc0fb3e943dd59ace29771e60bdd5cd12de626f59695caf9b8e1fb3548708e",
+    "pad_mouse.h": "82c463df0269faff5a0dc31007d682c9d473585a04b31339f8c466756919ba22",
+    "gameplay_rumble.h": "80126cde1659d77225015646b0eb3dd51e938e8b183d54c6377ed3e3d9250dab",
+    "rumble_pulse.h": "d4eec42b3df9adc83404744089cc9dbebadf5edc24bf32cbf1feb8d22efbe266"
+  },
+  "graphics_objects": {
+    "cellGcmSys.c.obj": "a0a3d5557c697284cc653e6fca6a8f6ff1dfc3e22c9ed75eefc0e8b5e91f3f5a",
+    "postfx_host.cpp.obj": "cbd402811e8561987dc940fd1218eef18c23b1cada94c5bc18f457b57b866e63",
+    "rsx_live_draw.c.obj": "30ab98a1eb5a84d7bc0266e7c959970353c36b2656592c7ff6ff91f96cc3efd8"
+  },
+  "save": "f55e317e06e07f959e31f1370990a2118ca80f3646b6ee2dfc591b4dc1f099c6",
+  "exe_sha256": "adb3ba7951389275f3bf46a395e1a51810b1e0f95a9833da89c6071b3cb5a124",
+  "graphics_team_archive_sha256": "c56a035d19c8f1507496b95f10dd8f13c4f1fbe735ae5182fc2f32df94e10840",
+  "approved_gpu_result_sha256": "98366a35e585ee3c6846f1a56d5ade666db8dd593fde727f6e183df1d9beea88",
+  "packaged_exe_sha256": "adb3ba7951389275f3bf46a395e1a51810b1e0f95a9833da89c6071b3cb5a124",
+  "material_sha256": "28e64d61fc037220b615a6b9d9ada63f4d580ca81c58eaef692ae470146900e5",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "fdeea55d31961eb536b70bd4e607be498ab5ff00880f3c2bfe303b3bbe89bae1"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "adb3ba7951389275f3bf46a395e1a51810b1e0f95a9833da89c6071b3cb5a124",
+    "after_sha256": "adb3ba7951389275f3bf46a395e1a51810b1e0f95a9833da89c6071b3cb5a124"
+  }
+}
