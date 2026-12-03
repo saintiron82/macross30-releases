@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-01T15:49:36.298252+00:00",
+  "updated_at": "2026-12-03T12:51:07.353220+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.4.1"
     },
     "launcher": {
-      "version": "0.3.11"
+      "version": "0.3.12"
     },
     "language_packs": {
       "ko-KR": {
@@ -55,6 +55,21 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.12",
+      "component": "launcher",
+      "version": "0.3.12",
+      "title": {
+        "ko": "런처 0.3.12 · 설치 용량과 ISO 준비 개선",
+        "en": "Launcher 0.3.12 · Storage and ISO preparation",
+        "ja": "ランチャー 0.3.12 · 使用容量と ISO 準備の改善"
+      },
+      "body": {
+        "ko": "설치 관리의 기존 설치 폴더 정리에서 대상과 용량을 확인할 수 있습니다. 검증된 게임 파일을 재사용해 정리와 호환 업데이트 중 임시 복사를 줄였습니다. ISO 키 검사 중 파일 공유 오류와 원본 검증 도구 준비 순서도 수정했습니다.",
+        "en": "Installation cleanup previews the verified legacy files it can remove. Cleanup and compatible game updates reuse verified data to reduce temporary copies. This version also fixes a file sharing error during ISO key verification and prepares the original-data tool before ISO setup.",
+        "ja": "インストール管理で整理対象と容量を確認できます。整理や対応ゲーム更新の際に検証済みデータを再利用し、一時コピーを減らしました。ISO キー検査時のファイル共有エラーと原本検証ツールの準備順序も修正しました。"
+      }
+    },
     {
       "id": "launcher-0.3.11",
       "component": "launcher",
