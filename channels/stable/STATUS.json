@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-04T09:08:45.494727+00:00",
+  "updated_at": "2026-12-04T09:08:48.765707+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.0"
+      "version": "0.5.1"
     },
     "launcher": {
       "version": "0.3.14"
@@ -25,15 +25,15 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.0",
+        "version": "0.5.1",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.0",
+        "version": "0.5.1",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.0",
+        "version": "0.5.1",
         "text_revision": "corrections-1980"
       }
     }
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.1",
+      "component": "game",
+      "version": "0.5.1",
+      "title": {
+        "ko": "그래픽 옵션과 창 모드 개선",
+        "en": "Graphics and windowed-mode improvements"
+      },
+      "body": {
+        "ko": "- F7에 이방성 필터링, 그림자 해상도, 텍스처 선명도, 노출 조정과 지형 하위 메뉴를 추가했습니다.\n- 부드러운 블룸에서 밝은 구름의 결이 더 잘 드러나도록 하이라이트를 조정했습니다.\n- 창 크기를 자유롭게 바꿀 수 있습니다. HD 텍스처는 기본으로 준비되고 F9에서 전환할 수 있습니다.\n- 도움말에서 게임 버전을 확인하고 Discord를 열 수 있습니다.\n- 기본 한글·영문팩의 번역 내용은 그대로입니다. 영어 보정·러시아어·스페인어 팩의 게임 호환 정보를 갱신했습니다.",
+        "en": "- F7 now offers anisotropic filtering, shadow resolution, texture sharpness, exposure and a terrain submenu.\n- Soft bloom preserves more detail in bright clouds.\n- The game window can be resized freely. HD textures are prepared by default and can be toggled in F9.\n- Help shows the running game version and links to Discord.\n- Base Korean and English translations are unchanged. English corrections, Russian and Spanish packs have updated game compatibility metadata."
+      }
+    },
     {
       "id": "launcher-0.3.14",
       "component": "launcher",

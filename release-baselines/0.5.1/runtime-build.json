@@ -1,0 +1,34 @@
+{
+  "source_commit": "713a66a5b07ed1fd69d97211f187617c74de6d57",
+  "program": {
+    "file": "Macross30-program-0.5.1.zip",
+    "bytes": 86610329,
+    "sha256": "f3d5eaddc2f636e560c310a2fbeb3e882677e3be6380a5fe42cb5fe99ccb1dd8"
+  },
+  "original_exe_sha256": "43cdcc1945c7631344172829d5ef248acd06e653388c112fd14dd16cca38dddf",
+  "packaged_exe_sha256": "43cdcc1945c7631344172829d5ef248acd06e653388c112fd14dd16cca38dddf",
+  "material_sha256": "28e64d61fc037220b615a6b9d9ada63f4d580ca81c58eaef692ae470146900e5",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "95bb9a8652251f13ef723d170da37ec887a3632cecd479717e1b9f564e44fdb3"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "43cdcc1945c7631344172829d5ef248acd06e653388c112fd14dd16cca38dddf",
+    "after_sha256": "43cdcc1945c7631344172829d5ef248acd06e653388c112fd14dd16cca38dddf"
+  },
+  "launch_script_sha256": "51b9426fcbf16b66d14d1a9f794ef242ea31533b1a665139c15a17f1b86fec3f",
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json",
+    "program/tools/local_build/prebuilt_finalize.py",
+    "program/tools/play/launch-locale.ps1"
+  ]
+}
