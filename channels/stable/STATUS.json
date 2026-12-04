@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-04T09:08:48.765707+00:00",
+  "updated_at": "2026-12-04T14:34:20.814771+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.1"
+      "version": "0.5.2"
     },
     "launcher": {
       "version": "0.3.14"
@@ -25,15 +25,15 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.1",
+        "version": "0.5.2",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.1",
+        "version": "0.5.2",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.1",
+        "version": "0.5.2",
         "text_revision": "corrections-1980"
       }
     }
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.2",
+      "component": "game",
+      "version": "0.5.2",
+      "title": {
+        "ko": "필드 구름 렌더링 개선",
+        "en": "Field cloud rendering improvements"
+      },
+      "body": {
+        "ko": "- F7에서 구름 외곽을 부드럽게 조절할 수 있습니다. 기본으로 켜져 있습니다.\n- 구름이 나무나 지형과 겹치는 부분의 경계를 완화했습니다.\n- 필드 구름에 이전 장면의 깊이 정보가 남아 엉뚱한 위치에서 잘릴 수 있던 문제를 수정했습니다.\n- 런처 0.3.14에서 업데이트할 수 있습니다. 영어 보정·러시아어·스페인어 팩의 게임 호환 정보를 갱신했습니다.",
+        "en": "- F7 now includes Soft cloud edges, enabled by default.\n- Field clouds fade more gradually where they intersect trees and terrain.\n- Fixed stale scene depth that could cut off field clouds in the wrong places.\n- Update through Launcher 0.3.14. English corrections, Russian and Spanish packs have updated compatibility metadata."
+      }
+    },
     {
       "id": "game-0.5.1",
       "component": "game",

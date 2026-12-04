@@ -1,0 +1,32 @@
+{
+  "source_commit": "8c9087a59348509ab5c8af1789545eea1a390739",
+  "program": {
+    "file": "Macross30-program-0.5.2.zip",
+    "bytes": 86612822,
+    "sha256": "a576477e2a35c57112804af627e2f6b1ab758d817fdc1cfc782e4ccd3f9be432"
+  },
+  "original_exe_sha256": "7312590950c1b4be702404b301a09ab77ba82da9162c6b852858310f9fcb1efd",
+  "packaged_exe_sha256": "7312590950c1b4be702404b301a09ab77ba82da9162c6b852858310f9fcb1efd",
+  "material_sha256": "28e64d61fc037220b615a6b9d9ada63f4d580ca81c58eaef692ae470146900e5",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "3f902f626e45ef87fa46663e63ed7073e43264afc12605873c8a99f68911a75c"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "7312590950c1b4be702404b301a09ab77ba82da9162c6b852858310f9fcb1efd",
+    "after_sha256": "7312590950c1b4be702404b301a09ab77ba82da9162c6b852858310f9fcb1efd"
+  },
+  "launch_script_sha256": "51b9426fcbf16b66d14d1a9f794ef242ea31533b1a665139c15a17f1b86fec3f",
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ]
+}
