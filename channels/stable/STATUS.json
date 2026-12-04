@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-03T23:16:56.583511+00:00",
+  "updated_at": "2026-12-04T09:08:45.494727+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.5.0"
     },
     "launcher": {
-      "version": "0.3.13"
+      "version": "0.3.14"
     },
     "language_packs": {
       "ko-KR": {
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.14",
+      "component": "launcher",
+      "version": "0.3.14",
+      "title": {
+        "ko": "HD 텍스처 준비 개선",
+        "en": "HD texture preparation"
+      },
+      "body": {
+        "ko": "HD 텍스처를 기본으로 준비합니다. 준비에 실패하면 원본 텍스처로 게임을 시작합니다. 기존에 끈 설정은 유지합니다.",
+        "en": "HD textures are prepared by default. If preparation fails, the game starts with original textures. Your saved off setting is respected."
+      }
+    },
     {
       "id": "launcher-0.3.13",
       "component": "launcher",

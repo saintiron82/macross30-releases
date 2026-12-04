@@ -4,9 +4,9 @@
 
 720p~4K · 게임 0.4.0 최대 프레임 설정: 30 / 60 / 무제한.
 
-**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.13/Macross30-launcher-0.3.13.zip)**
+**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.14/Macross30-launcher-0.3.14.zip)**
 
-게임 / Game **0.5.0** · 런처 / Launcher **0.3.13**
+게임 / Game **0.5.0** · 런처 / Launcher **0.3.14**
 
 **[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/v0.5.0) · [Discord](https://discord.gg/WqaaJ6hTmY)
 
