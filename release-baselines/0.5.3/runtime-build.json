@@ -1,0 +1,53 @@
+{
+  "source_commit": "93368c76897575c1973b9531c5b175720b0e931f",
+  "baseline_source": "8c9087a59348509ab5c8af1789545eea1a390739",
+  "baseline_exe_sha256": "7312590950c1b4be702404b301a09ab77ba82da9162c6b852858310f9fcb1efd",
+  "original_exe_sha256": "0bcb396aa2c86b6f9cca0035bcc0e17b17b641e42c8085f1f49041509827b2be",
+  "packaged_exe_sha256": "0bcb396aa2c86b6f9cca0035bcc0e17b17b641e42c8085f1f49041509827b2be",
+  "program": {
+    "file": "Macross30-program-0.5.3.zip",
+    "bytes": 86615758,
+    "sha256": "82730259de59d3312daf94f903e828d642e6e4d639642f187191f5ddfddb4dd2"
+  },
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "fadc462a9aad25bed90c93ae27714a46b5553381abd452adf8ad8aa01053e095"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "0bcb396aa2c86b6f9cca0035bcc0e17b17b641e42c8085f1f49041509827b2be",
+    "after_sha256": "0bcb396aa2c86b6f9cca0035bcc0e17b17b641e42c8085f1f49041509827b2be"
+  },
+  "verified_inputs": {
+    "window_restore": "a7fdd978b4bef1df07d0114e637895a1390b274a164ad2feebb7128b7f529a17",
+    "main_weapon_reload": "b8653f0a5e3765f63297c91f933c31fbc42b90b5460eb552dcb249ed7c3eaf87"
+  },
+  "objects": {
+    "postfx_host.cpp.obj": "1a20dcb52ba8e83149c3fcd736a77a769ea96bf48c86897128a286cb5105a47c",
+    "spu_channels.c.obj": "96f806ba7dd9aab710ecc97ae97b740ef733fd0a7e4f7d55d2409b59700cddb1",
+    "ppu_recomp_005.cpp.obj": "aaa821f43a718d8b7a028d8bac4de86bbfc947e736bee18add115733b47ecd3c"
+  },
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ],
+  "changed_locale_members": {
+    "ru-RU": [
+      "pack.json"
+    ],
+    "es-ES": [
+      "pack.json"
+    ],
+    "en-US": [
+      "pack.json"
+    ]
+  },
+  "launch_script_sha256": "51b9426fcbf16b66d14d1a9f794ef242ea31533b1a665139c15a17f1b86fec3f"
+}

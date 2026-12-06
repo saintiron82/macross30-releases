@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-04T14:34:20.814771+00:00",
+  "updated_at": "2026-12-06T15:20:48.307163+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.2"
+      "version": "0.5.3"
     },
     "launcher": {
       "version": "0.3.14"
@@ -25,15 +25,15 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.2",
+        "version": "0.5.3",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.2",
+        "version": "0.5.3",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.2",
+        "version": "0.5.3",
         "text_revision": "corrections-1980"
       }
     }
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.3",
+      "component": "game",
+      "version": "0.5.3",
+      "title": {
+        "ko": "창 복원 및 주무장 재장전 수정",
+        "en": "Window restore and main weapon reload fixes"
+      },
+      "body": {
+        "ko": "- 게임 창을 최소화했다가 복원했을 때 그래픽 후처리가 멈추던 문제를 수정했습니다.\n- 주무장 재장전의 두 번 누름을 실제 시간으로 판정합니다. A 타입은 □, B·C 타입은 R1을 두 번 누르면 됩니다.",
+        "en": "- Fixed a rendering stall that could occur after minimizing and restoring the game window.\n- Main weapon reload now uses elapsed time to detect a double tap. Double-tap Square in Type A or R1 in Types B and C."
+      }
+    },
     {
       "id": "game-0.5.2",
       "component": "game",
