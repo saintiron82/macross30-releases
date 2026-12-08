@@ -1,7 +1,7 @@
 {
-  "version": "0.5.3",
+  "version": "0.5.4",
   "mode": "user-original-eboot",
-  "min_launcher_version": "0.3.14",
+  "min_launcher_version": "0.3.15",
   "source_only": false,
   "original_elf_sha256": "44d7112cbb5527314eb6192e59d861dacfcd4099f301a6e82ffc1681b0782b5b",
   "languages": [
@@ -15,10 +15,10 @@
   },
   "files": {
     "program": {
-      "file": "Macross30-program-0.5.3.zip",
-      "bytes": 86615758,
-      "sha256": "82730259de59d3312daf94f903e828d642e6e4d639642f187191f5ddfddb4dd2",
-      "exe_sha256": "0bcb396aa2c86b6f9cca0035bcc0e17b17b641e42c8085f1f49041509827b2be"
+      "file": "Macross30-program-0.5.4.zip",
+      "bytes": 86615732,
+      "sha256": "7ea1764b17f60499b4bfc94b3a661182c12b95f35024b8f94c387ee04f65acaa",
+      "exe_sha256": "24ffd9d913efa602c3ef8aa95a2ad2db6091a3ec6ea561c8606d6d9235f0d7be"
     }
   },
   "language_packs": {
@@ -99,7 +99,7 @@
       "schema": 1,
       "base_locale": "en-US",
       "runtime_version": "0.3.9",
-      "runtime_release_version": "0.5.3"
+      "runtime_release_version": "0.5.4"
     },
     "fps_limit": {
       "available": true,
@@ -130,30 +130,33 @@
         8.0
       ],
       "live_toggle": true
-    }
+    },
+    "runtime_only_update_from": [
+      "0.5.3"
+    ]
   },
   "locale_packs": {
     "ru-RU": {
-      "file": "Macross30-text-ru-RU-0.5.3.zip",
-      "bytes": 2368055,
-      "sha256": "da40a535fe054770f8291737b99474356b49543440133250f04a93d62eaff3d1",
-      "manifest_sha256": "4cce7dda20573dbba23d0c9610107b08f6ff052e511f770b2a658b7d40114610",
+      "file": "Macross30-text-ru-RU-0.5.4.zip",
+      "bytes": 2368054,
+      "sha256": "920ebb04697e074f44d402c9c4f33b3b53fbdcafaa96a46b620b0c452a278523",
+      "manifest_sha256": "12161e0145ba8b9ced0dbfe92e601c5d0928d1cef606e4d3cdc0385ef99e788d",
       "label": "Русский",
       "text_revision": "v7"
     },
     "es-ES": {
-      "file": "Macross30-text-es-ES-0.5.3.zip",
+      "file": "Macross30-text-es-ES-0.5.4.zip",
       "bytes": 2274616,
-      "sha256": "0d52e91088577fb732ed03898a5c403108248bf42d1ef5a92556a0242c061102",
-      "manifest_sha256": "a9167130d2acb90236d6d7ecf53b08bcf062358c54919f96dec846defe324c50",
+      "sha256": "efa1c9ebfa56b56796cac326198fbc30dd2271fc4c83816040fac9eb906e95f4",
+      "manifest_sha256": "191655a6c5c2f9ceb3bec83faa2d709621405b178c8efe6ca70d2949cba4f8dd",
       "label": "Español",
       "text_revision": "v3"
     },
     "en-US": {
-      "file": "Macross30-text-en-US-0.5.3.zip",
+      "file": "Macross30-text-en-US-0.5.4.zip",
       "bytes": 2080154,
-      "sha256": "ed6d24d467a373ddae16113c36de26a25a67b45c792a7b42fad607e550cd9a8d",
-      "manifest_sha256": "e73fcb72f3a4c41c9de622bcd6156ee1b8e5865902c4cc08b7f6bf37051d9cc1",
+      "sha256": "75d437c4ed177e85d49cd1407c549824ade93020575d4ba770baa83a878114aa",
+      "manifest_sha256": "2fb85a13b03a7031f3d7e1b40c799fe4be43a8dbe898794d1c760935f16c5b3b",
       "label": "English",
       "text_revision": "corrections-1980"
     }

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-08T13:29:14.126180+00:00",
+  "updated_at": "2026-12-08T13:29:17.412381+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.3"
+      "version": "0.5.4"
     },
     "launcher": {
       "version": "0.3.15"
@@ -25,15 +25,15 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.3",
+        "version": "0.5.4",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.3",
+        "version": "0.5.4",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.3",
+        "version": "0.5.4",
         "text_revision": "corrections-1980"
       }
     }
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.4",
+      "component": "game",
+      "version": "0.5.4",
+      "title": {
+        "ko": "발진 안내 및 이륙 멈춤 수정",
+        "en": "Takeoff stall fix"
+      },
+      "body": {
+        "ko": "- 필드 진입 뒤 발진 안내가 나타나지 않아 활주로에서 진행이 멈출 수 있던 문제를 수정했습니다.",
+        "en": "- Fixed a timing issue that could prevent the takeoff prompt from appearing and leave the aircraft on the runway."
+      }
+    },
     {
       "id": "launcher-0.3.15",
       "component": "launcher",

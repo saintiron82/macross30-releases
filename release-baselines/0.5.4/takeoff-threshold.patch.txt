@@ -1,0 +1,11 @@
+--- a/recompiled/ppu_recomp_002.cpp
++++ b/recompiled/ppu_recomp_002.cpp
+@@ -47377,7 +47377,7 @@
+         ctx->gpr[11] = vm_read32(ctx->gpr[3] + 0x140);
+         ctx->gpr[0] = vm_read32(ctx->gpr[9] + 0x18);
+         { int64_t a = (int32_t)ctx->gpr[11]; int64_t b = (int32_t)ctx->gpr[0]; uint32_t cr_val = ((a < b) ? 8 : (a > b) ? 4 : 2) | ((ctx->xer >> 31) & 1u); ctx->cr = (ctx->cr & ~(0xFu << 0)) | (cr_val << 0); }
+-        if (((ctx->cr >> 1) & 1)) goto loc_0010EB08;
++        if ((!((ctx->cr >> 3) & 1))) goto loc_0010EB08;
+ loc_0010EA68:
+         ctx->gpr[3] = ppc_rldicl(ctx->gpr[8], 0, 32);
+         ctx->lr = 0x0010EA70; func_000BFC70(ctx); DRAIN_TRAMPOLINE(ctx);

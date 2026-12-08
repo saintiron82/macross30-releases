@@ -1,0 +1,46 @@
+{
+  "baseline": "0bcb396aa2c86b6f9cca0035bcc0e17b17b641e42c8085f1f49041509827b2be",
+  "baseline_source": "93368c76897575c1973b9531c5b175720b0e931f",
+  "candidate": "24ffd9d913efa602c3ef8aa95a2ad2db6091a3ec6ea561c8606d6d9235f0d7be",
+  "replaced_object": "ppu_recomp_002.cpp.obj",
+  "object_sha256": "ad9d6657abb64c27533d45ee1afe100e995c145aa84f4ec52cb61d4f22b82727",
+  "patched_unit_sha256": "c677cd7c8ad494bb26abfd24a37fcc4f704754af7d7fd50a58e9add0f1f6de27",
+  "program": {
+    "file": "Macross30-program-0.5.4.zip",
+    "bytes": 86615732,
+    "sha256": "7ea1764b17f60499b4bfc94b3a661182c12b95f35024b8f94c387ee04f65acaa"
+  },
+  "packaged_exe_sha256": "24ffd9d913efa602c3ef8aa95a2ad2db6091a3ec6ea561c8606d6d9235f0d7be",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "46b410d3bf79bd940ef9671012502062b9f88936592f6ef87ff9c3a8e00396ba"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "24ffd9d913efa602c3ef8aa95a2ad2db6091a3ec6ea561c8606d6d9235f0d7be",
+    "after_sha256": "24ffd9d913efa602c3ef8aa95a2ad2db6091a3ec6ea561c8606d6d9235f0d7be"
+  },
+  "patch_sha256": "a07de664ac30632b1cab174c53d0fc3ee7891b8b01aaf0c01ac81fdb19d343b4",
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ],
+  "changed_locale_members": {
+    "ru-RU": [
+      "pack.json"
+    ],
+    "es-ES": [
+      "pack.json"
+    ],
+    "en-US": [
+      "pack.json"
+    ]
+  }
+}

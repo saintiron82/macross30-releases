@@ -6,7 +6,7 @@ See the installed and next game versions, and switch using game files and langua
 
 **[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.15/Macross30-launcher-0.3.15.zip)**
 
-Game **0.5.3** · Launcher **0.3.15** · Windows x64 test release.
+Game **0.5.4** · Launcher **0.3.15** · Windows x64 test release.
 
 ## Install and play
 
