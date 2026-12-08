@@ -4,13 +4,13 @@ See the installed and next game versions, and switch using game files and langua
 
 720p to 4K. Game 0.4.0 frame limits: 30 FPS, 60 FPS or Unlimited.
 
-**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.14/Macross30-launcher-0.3.14.zip)**
+**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.15/Macross30-launcher-0.3.15.zip)**
 
-Game **0.5.3** · Launcher **0.3.14** · Windows x64 test release.
+Game **0.5.3** · Launcher **0.3.15** · Windows x64 test release.
 
 ## Install and play
 
-1. Download `Macross30-launcher-0.3.14.zip` and extract it to a folder.
+1. Download `Macross30-launcher-0.3.15.zip` and extract it to a folder.
 2. Run `Macross30Launcher.exe`.
 3. Choose **English** as your play language. The launcher display language and game language are separate settings.
 4. Press **Play/Update** and approve the required downloads. The launcher installs the common program and the selected language pack.

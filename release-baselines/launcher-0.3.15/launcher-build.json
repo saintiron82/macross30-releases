@@ -1,0 +1,23 @@
+{
+  "version": "0.3.15",
+  "baseline_launcher_source": "0f70b17345934ba0b119735957b4b71d2191b09c",
+  "launcher_sha256": "53866f5449aa2ab42cb9f8b706e25111ff8af380ac17a06a310a83bfbe9971ae",
+  "patch_sha256": "da60a69fde2e1e393952b3445e12957325f860ef97b6ef9d84b9dd02695cb53c",
+  "identical_language_payloads": {
+    "ru-RU": {
+      "from": "4cce7dda20573dbba23d0c9610107b08f6ff052e511f770b2a658b7d40114610",
+      "to": "12161e0145ba8b9ced0dbfe92e601c5d0928d1cef606e4d3cdc0385ef99e788d",
+      "identical_payload_files": 78
+    },
+    "es-ES": {
+      "from": "a9167130d2acb90236d6d7ecf53b08bcf062358c54919f96dec846defe324c50",
+      "to": "191655a6c5c2f9ceb3bec83faa2d709621405b178c8efe6ca70d2949cba4f8dd",
+      "identical_payload_files": 78
+    },
+    "en-US": {
+      "from": "e73fcb72f3a4c41c9de622bcd6156ee1b8e5865902c4cc08b7f6bf37051d9cc1",
+      "to": "2fb85a13b03a7031f3d7e1b40c799fe4be43a8dbe898794d1c760935f16c5b3b",
+      "identical_payload_files": 72
+    }
+  }
+}
