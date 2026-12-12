@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-08T13:29:17.412381+00:00",
+  "updated_at": "2026-12-12T18:24:23.078658+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.5.4"
     },
     "launcher": {
-      "version": "0.3.15"
+      "version": "0.3.16"
     },
     "language_packs": {
       "ko-KR": {
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.16",
+      "component": "launcher",
+      "version": "0.3.16",
+      "title": {
+        "ko": "영어 설치 업데이트 복구",
+        "en": "English installation update recovery"
+      },
+      "body": {
+        "ko": "- 영어 0.5.3의 설치 기록이 없거나 손상된 경우 기존 파일을 확인해 게임 업데이트를 진행합니다.\n- 파일을 재사용할 수 없는 경우 해당 파일을 표시합니다.",
+        "en": "- Recovers missing or invalid English 0.5.3 installation records after verifying the installed files.\n- Shows the file that could not be reused when verification fails."
+      }
+    },
     {
       "id": "game-0.5.4",
       "component": "game",
