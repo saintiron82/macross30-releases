@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-12T18:24:23.078658+00:00",
+  "updated_at": "2026-12-12T18:24:28.024867+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.4"
+      "version": "0.5.5"
     },
     "launcher": {
       "version": "0.3.16"
@@ -25,15 +25,15 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.4",
+        "version": "0.5.5",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.4",
+        "version": "0.5.5",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.4",
+        "version": "0.5.5",
         "text_revision": "corrections-1980"
       }
     }
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.5",
+      "component": "game",
+      "version": "0.5.5",
+      "title": {
+        "ko": "격납고 기체 설정 멈춤 수정",
+        "en": "Hangar Aircraft Setup freeze fix"
+      },
+      "body": {
+        "ko": "- 격납고에서 선택할 기체 후보가 없을 때 탐색이 멈추지 않던 문제를 수정했습니다. 현재 기체를 유지합니다.\n- 같은 플레이 언어로 0.5.3 또는 0.5.4에서 업데이트할 때 기존 게임 데이터를 재사용합니다.\n- 영어·러시아어·스페인어 보정팩은 0.5.5 호환 정보만 갱신했습니다.",
+        "en": "- Fixed a freeze in Hangar Aircraft Setup when cycling found no selectable aircraft. The current selection is retained.\n- Updates from 0.5.3 or 0.5.4 with the same play language reuse installed game data.\n- English, Russian and Spanish text packs only received 0.5.5 compatibility metadata."
+      }
+    },
     {
       "id": "launcher-0.3.16",
       "component": "launcher",

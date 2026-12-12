@@ -1,0 +1,63 @@
+{
+  "baseline": "24ffd9d913efa602c3ef8aa95a2ad2db6091a3ec6ea561c8606d6d9235f0d7be",
+  "baseline_source": "93368c76897575c1973b9531c5b175720b0e931f",
+  "candidate": "84d8662564302f2c34b7c2a613942d29a3763f837087aea928ee56261b3492ad",
+  "replaced_object": "ppu_recomp_010.cpp.obj",
+  "object_sha256": "d91285bf5b4fae19234964da8ef1b6f167741b94100ea7997cb642a498c162a1",
+  "patched_unit_sha256": "d8d16b8fb303ce054fbca58a6eeb03333f7d981087cbf6db37433fbfa35286ce",
+  "retained_takeoff_object": "ad9d6657abb64c27533d45ee1afe100e995c145aa84f4ec52cb61d4f22b82727",
+  "patch_source": "4e8a85b",
+  "patch_sha256": "5ef420f375c0784e31f1e90a45bbd283a874d848079b4be91c70a922c2aa3ee6",
+  "program": {
+    "file": "Macross30-program-0.5.5.zip",
+    "bytes": 86614142,
+    "sha256": "1a2dd8c5d83bb7f2b044e96aecfb84e12196505f2dc200d98376dc463e7470e7"
+  },
+  "packaged_exe_sha256": "84d8662564302f2c34b7c2a613942d29a3763f837087aea928ee56261b3492ad",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "eb715cb4ca3681a7eee208568c237054d4fa192d993c246348d07e95b3096765"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "84d8662564302f2c34b7c2a613942d29a3763f837087aea928ee56261b3492ad",
+    "after_sha256": "84d8662564302f2c34b7c2a613942d29a3763f837087aea928ee56261b3492ad"
+  },
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ],
+  "translation_payloads": {
+    "ru-RU": {
+      "versions": {
+        "0.5.3": "4cce7dda20573dbba23d0c9610107b08f6ff052e511f770b2a658b7d40114610",
+        "0.5.4": "12161e0145ba8b9ced0dbfe92e601c5d0928d1cef606e4d3cdc0385ef99e788d",
+        "0.5.5": "aa3fe596ea7d72528cbbd001693e311c3eaf9905d776e2c142efa9675c687d94"
+      },
+      "identical_payload_files": 78
+    },
+    "es-ES": {
+      "versions": {
+        "0.5.3": "a9167130d2acb90236d6d7ecf53b08bcf062358c54919f96dec846defe324c50",
+        "0.5.4": "191655a6c5c2f9ceb3bec83faa2d709621405b178c8efe6ca70d2949cba4f8dd",
+        "0.5.5": "a26434b130fed95343e476ba6a1e4b1b326e856bc05a43f3925da62d3637a89d"
+      },
+      "identical_payload_files": 78
+    },
+    "en-US": {
+      "versions": {
+        "0.5.3": "e73fcb72f3a4c41c9de622bcd6156ee1b8e5865902c4cc08b7f6bf37051d9cc1",
+        "0.5.4": "2fb85a13b03a7031f3d7e1b40c799fe4be43a8dbe898794d1c760935f16c5b3b",
+        "0.5.5": "eb6e92ae541afa0b2166df8818318e3f565fc8d15a88061f63a41c49cd68bf1e"
+      },
+      "identical_payload_files": 72
+    }
+  }
+}
