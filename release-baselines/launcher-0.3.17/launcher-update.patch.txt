@@ -1,0 +1,170 @@
+diff --git a/tools/launcher-python/backend.py b/tools/launcher-python/backend.py
+index c3179b4..86407ae 100644
+--- a/tools/launcher-python/backend.py
++++ b/tools/launcher-python/backend.py
+@@ -32,7 +32,7 @@ from pack_registry import matches_digest
+ BASE = 'https://github.com/saintiron82/macross30-releases/releases/latest/download/'
+ METADATA_BASE = 'https://raw.githubusercontent.com/saintiron82/macross30-releases/main/channels/stable/'
+ LOCALES = ('ko-KR', 'en-US', 'ja-JP')
+-VERSION = '0.3.16'
++VERSION = '0.3.17'
+ REPORT_ENDPOINT = 'https://macross30-log-relay.saintiron82.workers.dev'
+ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+ EXTERNAL_PROCESS_LOCK = threading.Lock()
+diff --git a/tools/launcher-python/compact_install.py b/tools/launcher-python/compact_install.py
+index 60e9e01..65f7bf9 100644
+--- a/tools/launcher-python/compact_install.py
++++ b/tools/launcher-python/compact_install.py
+@@ -139,11 +139,13 @@ def patch_baseline(root, state, manifest, locale):
+     record = json.loads(safe(root, RECEIPT).read_bytes())
+     base = record['base']
+     language = manifest.get('base_language', {}) if base == 'ja-JP' else manifest['language_packs'].get(base, {})
+-    text = portable_locale.metadata(manifest).get(locale, {}).get('manifest_sha256')
++    text_pack = portable_locale.metadata(manifest).get(locale, {})
++    text = text_pack.get('manifest_sha256')
+     if record['locale'] != locale or record['plan'] != language.get('plan_sha256') or record['elf_sha256'] != language.get('elf_sha256'):
+         return None
+     text_pair = {record['text'], text}
+-    if record['text'] != text and not (text_pair.issubset(TEXT_REVISIONS.get(locale, ())) or
++    if record['text'] != text and not (record['text'] in text_pack.get('reusable_from_manifest_sha256', ()) or
++                                        text_pair.issubset(TEXT_REVISIONS.get(locale, ())) or
+                                         text_pair.issubset(VERIFIED_TEXT_TRANSITIONS.get(locale, ()))):
+         return None
+     if record.get('runtime_layout') or record['program'] in LEGACY_PROGRAMS:
+@@ -157,10 +159,13 @@ def patch_runtime(root, txn, archive, manifest, record):
+         raise ValueError('Game update archive identity mismatch')
+     incoming = txn/'next'
+     resources = []
+-    target_text = portable_locale.metadata(manifest).get(record['locale'], {}).get('manifest_sha256')
++    text_pack = portable_locale.metadata(manifest).get(record['locale'], {})
++    target_text = text_pack.get('manifest_sha256')
+     catalog = None
+     normalized_english = NORMALIZED_EN_TEXT | VERIFIED_TEXT_TRANSITIONS['en-US']
+-    if (record['text'] in normalized_english) != (target_text in normalized_english):
++    # A verified payload match includes the installed English catalog bytes.
++    same_text_payload = record['text'] in text_pack.get('reusable_from_manifest_sha256', ())
++    if not same_text_payload and ((record['text'] in normalized_english) != (target_text in normalized_english)):
+         active = json.loads(safe(root, ACTIVE).read_bytes())
+         if active.get('native_ui') != NATIVE_UI or NATIVE_UI not in record['files']:
+             return False
+diff --git a/tools/launcher-python/portable_locale.py b/tools/launcher-python/portable_locale.py
+index 7444076..70a0f75 100644
+--- a/tools/launcher-python/portable_locale.py
++++ b/tools/launcher-python/portable_locale.py
+@@ -39,6 +39,13 @@ def metadata(manifest):
+             raise ValueError('Invalid text-pack identity')
+         if type(row.get('bytes')) is not int or not 0 < row['bytes'] <= 1024**3:
+             raise ValueError('Invalid text-pack archive bounds')
++        if 'reusable_from_manifest_sha256' in row:
++            previous = row['reusable_from_manifest_sha256']
++            if not isinstance(previous, list) or any(
++                not isinstance(value, str) or not re.fullmatch('[a-f0-9]{64}', value)
++                for value in previous
++            ):
++                raise ValueError('Invalid text-pack reuse identities')
+     return rows
+ 
+ 
+diff --git a/tools/launcher-python/test_compact_install.py b/tools/launcher-python/test_compact_install.py
+index 02cd11c..6a0b562 100644
+--- a/tools/launcher-python/test_compact_install.py
++++ b/tools/launcher-python/test_compact_install.py
+@@ -132,6 +132,25 @@ class CompactUpdateTests(unittest.TestCase):
+             with patch.dict(row,{field:'changed'}):
+                 self.assertIsNone(compact.patch_baseline(self.root,state,manifest,'ko-KR'))
+ 
++    def test_new_text_pack_reuses_only_its_declared_previous_manifest(self):
++        state = dict(core_ready=True, language_ready=True, runtime_status=1)
++        previous = 'a' * 64
++        record = dict(locale='en-US', base='en-US', text=previous, plan='plan',
++                      elf_sha256='elf', runtime_layout='layout')
++        (self.root/compact.RECEIPT).write_text(json.dumps(record))
++        row = dict(file='Macross30-text-en-US-1.2.3.zip', bytes=1, sha256='b' * 64,
++                   manifest_sha256='c' * 64)
++        manifest = dict(language_packs={'en-US': dict(plan_sha256='plan', elf_sha256='elf')},
++                        locale_packs={'en-US': row})
++        self.assertIsNone(compact.patch_baseline(self.root, state, manifest, 'en-US'))
++        row['reusable_from_manifest_sha256'] = [previous]
++        self.assertEqual(record, compact.patch_baseline(self.root, state, manifest, 'en-US'))
++        row['reusable_from_manifest_sha256'] = ['d' * 64]
++        self.assertIsNone(compact.patch_baseline(self.root, state, manifest, 'en-US'))
++        row['reusable_from_manifest_sha256'] = previous
++        with self.assertRaisesRegex(ValueError, 'Invalid text-pack reuse identities'):
++            compact.patch_baseline(self.root, state, manifest, 'en-US')
++
+     def test_unrecognized_file_in_managed_folder_is_preserved(self):
+         extra = self.root/'bin/user.txt'
+         extra.write_text('personal')
+diff --git a/tools/launcher-python/version.txt b/tools/launcher-python/version.txt
+index 503f8a6..1a81eb6 100644
+--- a/tools/launcher-python/version.txt
++++ b/tools/launcher-python/version.txt
+@@ -1 +1 @@
+-0.3.16
++0.3.17
+diff --git a/tools/release/text_pack_reuse.py b/tools/release/text_pack_reuse.py
+new file mode 100644
+index 0000000..94c6248
+--- /dev/null
++++ b/tools/release/text_pack_reuse.py
+@@ -0,0 +1,60 @@
++"""Declare reuse in BOOT-INSTALL only after comparing verified pack archives."""
++import hashlib
++import json
++from pathlib import Path
++import zipfile
++
++
++RUNTIME_GUARD = 'bin/assets/locale-base.json'
++REUSE_FIELD = 'reusable_from_manifest_sha256'
++
++
++def read_boot(folder):
++    return json.loads((folder / 'BOOT-INSTALL.json').read_text(encoding='utf-8-sig'))
++
++
++def payload(folder, row):
++    name = row['file']
++    if Path(name).name != name:
++        raise ValueError('Text-pack filename must be a basename')
++    archive = folder / name
++    with archive.open('rb') as stream:
++        if archive.stat().st_size != row['bytes'] or hashlib.file_digest(stream, 'sha256').hexdigest() != row['sha256']:
++            raise ValueError(f'Text-pack archive identity mismatch: {archive.name}')
++        stream.seek(0)
++        with zipfile.ZipFile(stream) as pack:
++            names = [member.filename for member in pack.infolist() if not member.is_dir()]
++            if len(set(names)) != len(names):
++                raise ValueError(f'Duplicate text-pack entries: {archive.name}')
++            raw = pack.read('pack.json')
++            if hashlib.sha256(raw).hexdigest() != row['manifest_sha256']:
++                raise ValueError(f'Text-pack manifest identity mismatch: {archive.name}')
++            contents = {}
++            for name in names:
++                if name == 'pack.json':
++                    continue
++                with pack.open(name) as member:
++                    contents[name] = hashlib.file_digest(member, 'sha256').hexdigest()
++    document = json.loads(raw)
++    for guard in document.get('source_guards', []):
++        if guard['path'] == RUNTIME_GUARD:
++            # A new game EXE changes the runtime guard, even when every text resource matches.
++            del guard['sha256']
++    return document, contents
++
++
++def declare_reuse(target_folder, prior_folders):
++    """Return the target manifest with same-locale, byte-equivalent source packs."""
++    boot = read_boot(target_folder)
++    sources = [(folder, read_boot(folder).get('locale_packs', {})) for folder in prior_folders]
++    for locale, row in boot.get('locale_packs', {}).items():
++        target = payload(target_folder, row)
++        reusable = []
++        for folder, packs in sources:
++            prior = packs.get(locale)
++            if prior and prior['manifest_sha256'] != row['manifest_sha256'] and payload(folder, prior) == target:
++                reusable.append(prior['manifest_sha256'])
++        row.pop(REUSE_FIELD, None)
++        if reusable:
++            row[REUSE_FIELD] = sorted(set(reusable))
++    return boot

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-12T18:24:28.024867+00:00",
+  "updated_at": "2026-12-20T01:07:01.432489+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.5.5"
     },
     "launcher": {
-      "version": "0.3.16"
+      "version": "0.3.17"
     },
     "language_packs": {
       "ko-KR": {
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.17",
+      "component": "launcher",
+      "version": "0.3.17",
+      "title": {
+        "ko": "게임 0.5.6 업데이트 지원",
+        "en": "Game 0.5.6 update support"
+      },
+      "body": {
+        "ko": "- 공식 업데이트 매니페스트에서 내용이 같은 보정팩을 확인해 기존 번역 데이터를 재사용합니다.",
+        "en": "- Reuses installed translation data when the official update manifest confirms identical text-pack content."
+      }
+    },
     {
       "id": "game-0.5.5",
       "component": "game",
