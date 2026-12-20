@@ -1,0 +1,77 @@
+{
+  "version": "0.5.6",
+  "base": "0.5.5 link inputs archived in final/runtime/link-inputs/release-055-r1",
+  "base_verified": "relink .text/.data/.pdata/.reloc equal to public 0.5.5; only .rdata (debug directory) differs",
+  "rebuilt_lost_input": {
+    "object": "cellGcmSys.c.obj",
+    "source_sha256": "910186a6e758179aa3ffd718ff242d18495f2b5c44013a342cf46c1b9ddff8d0",
+    "object_sha256": "5e0551f6551f9454bc529f4e4a16f9fb1c7c4e945b8786915989fdceec5eb955"
+  },
+  "replaced": {
+    "ppu_recomp_000.cpp.obj": {
+      "sha256": "d56939839548af9d44418e94823cee23128ba26ae4483d9fa1a21bafbe0282c2"
+    },
+    "rsx_live_draw.c.obj": {
+      "sha256": "712ff1592609c529c4c728a7a03e99bb93e79a80ccfe29a8fd87a33c6027f32c"
+    }
+  },
+  "sources": {
+    "rsx_live_draw.c.obj": "fix/hd-texture-staging 9653502 (hd_texture_staging.patch)",
+    "ppu_recomp_000.cpp.obj": "fix/base-door-hold 177f342 (patch_base_door_hold.py)"
+  },
+  "candidate_exe_sha256": "cb1130a4f02abc7387f8c79293b4390c9fdea08f03ce68d43c8bead969fb8421",
+  "packaged_exe_sha256": "cb1130a4f02abc7387f8c79293b4390c9fdea08f03ce68d43c8bead969fb8421",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "a3f4afb859004c0f6cbbc90d72f02b6b46c92c63ebdc11561f66a775a1f2191c"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "cb1130a4f02abc7387f8c79293b4390c9fdea08f03ce68d43c8bead969fb8421",
+    "after_sha256": "cb1130a4f02abc7387f8c79293b4390c9fdea08f03ce68d43c8bead969fb8421"
+  },
+  "program": {
+    "file": "Macross30-program-0.5.6.zip",
+    "bytes": 86617631,
+    "sha256": "561fe395eb9d12125b436d2485a9d63a332278256fd1176d22974257d2c35d82"
+  },
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ],
+  "door_patch_sha256": "c657f6cdb678ada7ee7119f97067cedabb1119c15f2bb94809efb70e13a9a571",
+  "texture_patch_sha256": "255fad74dd2d58a38e97b061cbb66b70f1699a224d4c80718044f7c1c188f6c6",
+  "translation_payloads": {
+    "ru-RU": {
+      "versions": {
+        "0.5.4": "12161e0145ba8b9ced0dbfe92e601c5d0928d1cef606e4d3cdc0385ef99e788d",
+        "0.5.5": "aa3fe596ea7d72528cbbd001693e311c3eaf9905d776e2c142efa9675c687d94",
+        "0.5.6": "ad75cce6ed164f00851a426d83a6a14e26c2a8900efa7690fb50198339e3c5e0"
+      },
+      "identical_payload_files": 78
+    },
+    "es-ES": {
+      "versions": {
+        "0.5.4": "191655a6c5c2f9ceb3bec83faa2d709621405b178c8efe6ca70d2949cba4f8dd",
+        "0.5.5": "a26434b130fed95343e476ba6a1e4b1b326e856bc05a43f3925da62d3637a89d",
+        "0.5.6": "607452d52b0c21b63997ff302733f1074939854577f2cd232b26989381ad7f58"
+      },
+      "identical_payload_files": 78
+    },
+    "en-US": {
+      "versions": {
+        "0.5.4": "2fb85a13b03a7031f3d7e1b40c799fe4be43a8dbe898794d1c760935f16c5b3b",
+        "0.5.5": "eb6e92ae541afa0b2166df8818318e3f565fc8d15a88061f63a41c49cd68bf1e",
+        "0.5.6": "4b3c35e4ea8564b29d313f3882db059589a83a160aa05f73e6e0e5d0f5a190e4"
+      },
+      "identical_payload_files": 72
+    }
+  }
+}

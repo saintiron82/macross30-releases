@@ -1,0 +1,75 @@
+diff --git a/native/release040/accepted-m29/rsx_live_draw.c b/native/release040/accepted-m29/rsx_live_draw.c
+index 19a60e4..fce47c7 100644
+--- a/native/release040/accepted-m29/rsx_live_draw.c
++++ b/native/release040/accepted-m29/rsx_live_draw.c
+@@ -3027,6 +3027,37 @@ static void decode_texel(u32 base_fmt, const u8* p, u32 remap, u8 d[4])
+ 
+ typedef struct { u32 w, h; const u8* data; u32 row_bytes, rows; } tex_level_t;
+ 
++/* Reserve staging space for one texture copy. The staging buffer belongs to
++ * the open command list. When a scene change decodes enough textures to fill
++ * it, submit the copies recorded so far (the flush waits for them and resets
++ * upload_used) instead of skipping the level. A skipped level left a
++ * zero-filled, black texture in the cache, and the unchanged guest hash kept
++ * it there until eviction. Textures are resolved before a draw records any
++ * state, where the descriptor-ring flush already submits mid-draw. */
++static int ld_texture_staging(u64 need, u32* start)
++{
++    u32 at = (g.upload_used + 511) & ~511u;
++    if ((u64)at + need > UPLOAD_SIZE && need <= UPLOAD_SIZE && g.upload_used) {
++        static volatile LONG flushes;
++        const LONG n = InterlockedIncrement(&flushes);
++        if (n <= 16 || (n & (n - 1)) == 0)
++            fprintf(stderr, "[texture-upload] staging full: used=%u need=%llu -- submitted n=%ld\n",
++                    g.upload_used, (unsigned long long)need, (long)n);
++        ld_flush(LD_FLUSH_RETIRE_QUEUE);
++        at = (g.upload_used + 511) & ~511u;
++    }
++    /* A failed flush leaves upload_used unchanged, so it fails here too. */
++    if ((u64)at + need > UPLOAD_SIZE) {
++        static volatile LONG failures;
++        if (InterlockedIncrement(&failures) <= 16)
++            fprintf(stderr, "[texture-upload] staging unavailable: used=%u need=%llu ready=%d\n",
++                    g.upload_used, (unsigned long long)need, g.ready);
++        return 0;
++    }
++    *start = at;
++    return 1;
++}
++
+ static ID3D12Resource* create_texture_mipped(DXGI_FORMAT fmt, const tex_level_t* lv, u32 n)
+ {
+     if (n == 0) return NULL;
+@@ -3048,13 +3079,12 @@ static ID3D12Resource* create_texture_mipped(DXGI_FORMAT fmt, const tex_level_t*
+     }
+     for (u32 m = 0; m < n; m++) {
+         const u32 pitch = (lv[m].row_bytes + 255) & ~255u;
+-        const u32 start = (g.upload_used + 511) & ~511u;
+-        if ((u64)start + (u64)pitch * lv[m].rows > UPLOAD_SIZE) {
+-            static volatile LONG overflow_logs;
+-            if (InterlockedIncrement(&overflow_logs) <= 16)
+-                fprintf(stderr, "[texture-upload] staging full: used=%u need=%u %ux%u mip=%u -- level skipped\n",
+-                        g.upload_used, pitch * lv[m].rows, lv[m].w, lv[m].h, m);
+-            break;
++        u32 start;
++        if (!ld_texture_staging((u64)pitch * lv[m].rows, &start)) {
++            /* Never cache a texture with missing levels; copies already
++             * recorded may still target it. */
++            retire_texture(tex);
++            return NULL;
+         }
+         for (u32 y = 0; y < lv[m].rows; y++)
+             memcpy(g.upload_mapped + start + (size_t)y * pitch,
+@@ -3107,9 +3137,9 @@ static ID3D12Resource* create_texture_cube(
+         for (u32 mip = 0; mip < n_mips; mip++) {
+             const tex_level_t* level = &lv[face * n_mips + mip];
+             const u32 pitch = (level->row_bytes + 255) & ~255u;
+-            const u32 start = (g.upload_used + 511) & ~511u;
+-            if ((u64)start + (u64)pitch * level->rows > UPLOAD_SIZE) {
+-                tex->lpVtbl->Release(tex);
++            u32 start;
++            if (!ld_texture_staging((u64)pitch * level->rows, &start)) {
++                retire_texture(tex);
+                 return NULL;
+             }
+             for (u32 y = 0; y < level->rows; y++)
