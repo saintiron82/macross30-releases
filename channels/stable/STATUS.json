@@ -60,12 +60,12 @@
       "component": "game",
       "version": "0.5.7",
       "title": {
-        "ko": "대규모 전투 끊김과 소리 깨짐 수정",
-        "en": "Large battle slowdown and broken sound fixed"
+        "ko": "프레임 개선 및 순간 프리징 해결",
+        "en": "Better frame rate, momentary freezes fixed"
       },
       "body": {
-        "ko": "- 적과 미사일·폭발이 많은 전투에서 프레임이 크게 떨어지던 문제를 수정했습니다. 60기 부하 시험에서 한 자릿수까지 떨어지던 구간이 대부분 58~60 FPS로 유지됩니다(1080p 렌더, i5-13600KF 기준이며 PC에 따라 다릅니다).\n- 새로운 적이나 기체가 처음 나타날 때부터 계속 느려지던 문제를 수정했습니다.\n- 전투가 커지면 소리가 끊기거나 깨지던 문제를 수정했습니다.\n- 미사일 궤적, 후처리, 데이터 압축 해제를 PC용 코드로 처리해 CPU 사용량을 줄였습니다.\n- 같은 플레이 언어로 0.5.3~0.5.6에서 업데이트할 때 기존 게임 데이터를 재사용합니다. 런처 0.3.17 이상이 필요합니다.\n- 영어·러시아어·스페인어 보정팩은 0.5.7 호환 정보만 갱신했습니다.",
-        "en": "- Fixed severe frame drops in battles with many enemies, missiles and explosions. In a 60-aircraft load test, stretches that fell to single digits now mostly hold 58-60 FPS (1080p rendering on an i5-13600KF; results depend on the PC).\n- Fixed a lasting slowdown that began when new enemies or aircraft first appeared.\n- Fixed sound cutting out or breaking up in large battles.\n- Missile trails, post-processing and data decompression now run as native PC code, which lowers CPU use.\n- Updates from 0.5.3 to 0.5.6 with the same play language reuse installed game data. Requires launcher 0.3.17 or later.\n- English, Russian and Spanish text packs only received 0.5.7 compatibility metadata."
+        "ko": "- 프레임을 개선했습니다.\n- 순간적으로 멈추던 현상을 해결했습니다.",
+        "en": "- Improved frame rate.\n- Fixed momentary freezes."
       }
     },
     {
