@@ -1,5 +1,5 @@
 {
-  "version": "0.5.6",
+  "version": "0.5.7",
   "mode": "user-original-eboot",
   "min_launcher_version": "0.3.17",
   "source_only": false,
@@ -15,10 +15,10 @@
   },
   "files": {
     "program": {
-      "file": "Macross30-program-0.5.6.zip",
-      "bytes": 86617631,
-      "sha256": "561fe395eb9d12125b436d2485a9d63a332278256fd1176d22974257d2c35d82",
-      "exe_sha256": "cb1130a4f02abc7387f8c79293b4390c9fdea08f03ce68d43c8bead969fb8421"
+      "file": "Macross30-program-0.5.7.zip",
+      "bytes": 86904499,
+      "sha256": "9af3b4e8b9bc07b9a6462546be562c25e60e6efe82ed7ee323b67bc49da1f12b",
+      "exe_sha256": "eb8c778027f34d045d0602c69aec42fe680c22e5f3dc0f377fae2eb21ad35057"
     }
   },
   "language_packs": {
@@ -99,7 +99,7 @@
       "schema": 1,
       "base_locale": "en-US",
       "runtime_version": "0.3.9",
-      "runtime_release_version": "0.5.6"
+      "runtime_release_version": "0.5.7"
     },
     "fps_limit": {
       "available": true,
@@ -134,45 +134,49 @@
     "runtime_only_update_from": [
       "0.5.3",
       "0.5.4",
-      "0.5.5"
+      "0.5.5",
+      "0.5.6"
     ]
   },
   "locale_packs": {
     "ru-RU": {
-      "file": "Macross30-text-ru-RU-0.5.6.zip",
-      "bytes": 2368053,
-      "sha256": "5b6fb1353b7f9cf2c32fa222eba448feb523df973816f67951bb660080ed90e8",
-      "manifest_sha256": "ad75cce6ed164f00851a426d83a6a14e26c2a8900efa7690fb50198339e3c5e0",
+      "file": "Macross30-text-ru-RU-0.5.7.zip",
+      "bytes": 2368054,
+      "sha256": "799326972f2e17f9f60d8dbee13be505f7bdc3354d5373dc09d89101313fabb4",
+      "manifest_sha256": "1d9a1a645787fe27a0d7c904dd33bdcfb97535489b1892af478bb30875e1ae56",
       "label": "Русский",
       "text_revision": "v7",
       "reusable_from_manifest_sha256": [
         "12161e0145ba8b9ced0dbfe92e601c5d0928d1cef606e4d3cdc0385ef99e788d",
         "4cce7dda20573dbba23d0c9610107b08f6ff052e511f770b2a658b7d40114610",
-        "aa3fe596ea7d72528cbbd001693e311c3eaf9905d776e2c142efa9675c687d94"
+        "aa3fe596ea7d72528cbbd001693e311c3eaf9905d776e2c142efa9675c687d94",
+        "ad75cce6ed164f00851a426d83a6a14e26c2a8900efa7690fb50198339e3c5e0"
       ]
     },
     "es-ES": {
-      "file": "Macross30-text-es-ES-0.5.6.zip",
-      "bytes": 2274616,
-      "sha256": "abc9bf23510449455e513d0099594387669462d02607cae0f9ea96e00b66a2cf",
-      "manifest_sha256": "607452d52b0c21b63997ff302733f1074939854577f2cd232b26989381ad7f58",
+      "file": "Macross30-text-es-ES-0.5.7.zip",
+      "bytes": 2274618,
+      "sha256": "bce4256878e0c67b8a2a6cb698d740b211b7f9c27d518370c376448863bb0a54",
+      "manifest_sha256": "89149c43261761fe8ba79e762aea328cdfafae827849b5765232b6e84b3759ac",
       "label": "Español",
       "text_revision": "v3",
       "reusable_from_manifest_sha256": [
         "191655a6c5c2f9ceb3bec83faa2d709621405b178c8efe6ca70d2949cba4f8dd",
+        "607452d52b0c21b63997ff302733f1074939854577f2cd232b26989381ad7f58",
         "a26434b130fed95343e476ba6a1e4b1b326e856bc05a43f3925da62d3637a89d",
         "a9167130d2acb90236d6d7ecf53b08bcf062358c54919f96dec846defe324c50"
       ]
     },
     "en-US": {
-      "file": "Macross30-text-en-US-0.5.6.zip",
-      "bytes": 2080153,
-      "sha256": "307e03d70720e16242dc6d77c1f25a9ce96e9adf8fae3621417cbb7bbeca9b17",
-      "manifest_sha256": "4b3c35e4ea8564b29d313f3882db059589a83a160aa05f73e6e0e5d0f5a190e4",
+      "file": "Macross30-text-en-US-0.5.7.zip",
+      "bytes": 2080154,
+      "sha256": "d226bd7b70caaa025a1068112d095cad76448bdf796dac631362e4bef31a71a6",
+      "manifest_sha256": "f150ed710815a6f205859e715ac6e223625bd50bd57ef82d9eb50bc45f04897c",
       "label": "English",
       "text_revision": "corrections-1980",
       "reusable_from_manifest_sha256": [
         "2fb85a13b03a7031f3d7e1b40c799fe4be43a8dbe898794d1c760935f16c5b3b",
+        "4b3c35e4ea8564b29d313f3882db059589a83a160aa05f73e6e0e5d0f5a190e4",
         "e73fcb72f3a4c41c9de622bcd6156ee1b8e5865902c4cc08b7f6bf37051d9cc1",
         "eb6e92ae541afa0b2166df8818318e3f565fc8d15a88061f63a41c49cd68bf1e"
       ]

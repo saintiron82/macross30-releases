@@ -1,0 +1,79 @@
+{
+  "version": "0.5.7",
+  "base": "public 0.5.6 link inputs (final/runtime/link-inputs/release-055-r1 plus the 0.5.6 door object)",
+  "base_exe_sha256": "cb1130a4f02abc7387f8c79293b4390c9fdea08f03ce68d43c8bead969fb8421",
+  "replaced": {
+    "spurs_job.c.obj": {
+      "sha256": "d2a372d85623d7ddfc639a1474021039ecf307c71055dc026c192443a1dcb509"
+    },
+    "rsx_live_draw.c.obj": {
+      "sha256": "3a3c279d536f98547e2a902702c9b1db4847add5cb650192ec8f60bf4c270fd7"
+    },
+    "spu_recomp.c.obj": {
+      "sha256": "6a1a594e1840ffdd6d4b27a94eba775c8fc9fb1f6f9f29be78a3c80ef5670354"
+    },
+    "cellGcmSys.c.obj": {
+      "sha256": "82f3ceb6422aa322ecba92e5e6e6a19af24c0d2f60e84ec47b74486666f66452"
+    }
+  },
+  "added": {
+    "release_switches.c.obj": {
+      "sha256": "8c0ee6d6e23aa0bc24c21e50e20775c6987049fad02d8cb7faa6bbc55c663b9c"
+    }
+  },
+  "source": "fix/battle-spu-fallback d78fe4429c6100314372d65ed9a3c69a72dc1543 (battle_performance.patch, against 6e928751eb85748cfa2e7e37a120bf68a8a4c3d9)",
+  "source_patch_sha256": "0790b0fe0ce32ba520bd556c695915551dc076c0b82d127dd8be8764a4d28fe2",
+  "candidate_exe_sha256": "eb8c778027f34d045d0602c69aec42fe680c22e5f3dc0f377fae2eb21ad35057",
+  "packaged_exe_sha256": "eb8c778027f34d045d0602c69aec42fe680c22e5f3dc0f377fae2eb21ad35057",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "1325b9abf06ddd6e23ac524912c34f0834a1e8c7a3a1280552510a3cac212959"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "eb8c778027f34d045d0602c69aec42fe680c22e5f3dc0f377fae2eb21ad35057",
+    "after_sha256": "eb8c778027f34d045d0602c69aec42fe680c22e5f3dc0f377fae2eb21ad35057"
+  },
+  "program": {
+    "file": "Macross30-program-0.5.7.zip",
+    "bytes": 86904499,
+    "sha256": "9af3b4e8b9bc07b9a6462546be562c25e60e6efe82ed7ee323b67bc49da1f12b"
+  },
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ],
+  "translation_payloads": {
+    "ru-RU": {
+      "versions": {
+        "0.5.5": "aa3fe596ea7d72528cbbd001693e311c3eaf9905d776e2c142efa9675c687d94",
+        "0.5.6": "ad75cce6ed164f00851a426d83a6a14e26c2a8900efa7690fb50198339e3c5e0",
+        "0.5.7": "1d9a1a645787fe27a0d7c904dd33bdcfb97535489b1892af478bb30875e1ae56"
+      },
+      "identical_payload_files": 78
+    },
+    "es-ES": {
+      "versions": {
+        "0.5.5": "a26434b130fed95343e476ba6a1e4b1b326e856bc05a43f3925da62d3637a89d",
+        "0.5.6": "607452d52b0c21b63997ff302733f1074939854577f2cd232b26989381ad7f58",
+        "0.5.7": "89149c43261761fe8ba79e762aea328cdfafae827849b5765232b6e84b3759ac"
+      },
+      "identical_payload_files": 78
+    },
+    "en-US": {
+      "versions": {
+        "0.5.5": "eb6e92ae541afa0b2166df8818318e3f565fc8d15a88061f63a41c49cd68bf1e",
+        "0.5.6": "4b3c35e4ea8564b29d313f3882db059589a83a160aa05f73e6e0e5d0f5a190e4",
+        "0.5.7": "f150ed710815a6f205859e715ac6e223625bd50bd57ef82d9eb50bc45f04897c"
+      },
+      "identical_payload_files": 72
+    }
+  }
+}
