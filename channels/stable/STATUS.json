@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-23T06:55:58.675764+00:00",
+  "updated_at": "2026-12-27T02:26:14.988497+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.5.7"
     },
     "launcher": {
-      "version": "0.3.17"
+      "version": "0.3.18"
     },
     "language_packs": {
       "ko-KR": {
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.18",
+      "component": "launcher",
+      "version": "0.3.18",
+      "title": {
+        "ko": "실행 설정 개선",
+        "en": "Better launch options"
+      },
+      "body": {
+        "ko": "- 실행 설정에서 최대 FPS를 고를 수 있습니다.\n- 게임 안에서 쓰는 단축키를 표시합니다.",
+        "en": "- Launch options now include the maximum FPS.\n- The in-game shortcut keys are listed."
+      }
+    },
     {
       "id": "game-0.5.7",
       "component": "game",
