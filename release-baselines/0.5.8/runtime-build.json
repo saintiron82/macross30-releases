@@ -1,0 +1,90 @@
+{
+  "version": "0.5.8",
+  "base": "public 0.5.7 link inputs (final/runtime/link-inputs/release-057-r1)",
+  "base_exe_sha256": "eb8c778027f34d045d0602c69aec42fe680c22e5f3dc0f377fae2eb21ad35057",
+  "replaced": {
+    "rsx_live_draw.c.obj": {
+      "sha256": "78858c9a8f6042e5b317b085aee5632d7f207eaa27d44a3fd2ef2f860fcef962"
+    },
+    "rsx_null_backend.c.obj": {
+      "sha256": "31521b27bc0d458f3c9a63de3d30f984754021a216a491689ae5c3caf22df910"
+    },
+    "ppu_loader.cpp.obj": {
+      "sha256": "c829858fef9b76633c3519d81d3a95a5e808f5c99f5af16ff7dec683f1784cce"
+    }
+  },
+  "source": "release/0.5.8-source 3514d2bd66839fe003203187f3d7e27b276c1027 (battle_textures_menus.patch, against d78fe4429c6100314372d65ed9a3c69a72dc1543)",
+  "source_patch_sha256": "bcee1d85414e34ea8af6e7c81e1f78dfacaf5abc29bc4a3be0e9a27cd27672a7",
+  "candidate_exe_sha256": "e2b48d68a428c44cac2462256f2615987ef55588a69ef69c8972a8f777da93e7",
+  "packaged_exe_sha256": "e2b48d68a428c44cac2462256f2615987ef55588a69ef69c8972a8f777da93e7",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "d541616b84edc17b07e6f6611e7a4158f6c95e89ec8fd440203c56d5254f71ec"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "e2b48d68a428c44cac2462256f2615987ef55588a69ef69c8972a8f777da93e7",
+    "after_sha256": "e2b48d68a428c44cac2462256f2615987ef55588a69ef69c8972a8f777da93e7"
+  },
+  "materials": {
+    "sha256": "ff99ca4e017a62d2776073460428fcbf7b954ea7ea50fc23fa3c13943dfb0adc",
+    "maps": 108
+  },
+  "hd_textures": {
+    "available": true,
+    "maps": 260,
+    "prepare": "local-original-data",
+    "recipe_sha256": "3bb3fa55fd4899d6a90326247fc66bb2035eadf54f27de08ae065b650a673d25"
+  },
+  "runtime_file": {
+    "name": "msvcp140_2.dll",
+    "sha256": "1d60da3ac2b06482912ca852fa7047436e6e474b4cfffa3bf77f4598cfbf454c",
+    "reason": "the executable imports it; missing since 0.5.4"
+  },
+  "program": {
+    "file": "Macross30-program-0.5.8.zip",
+    "bytes": 87615673,
+    "sha256": "975bcc265b982da439457aaaf2a32ea01e5cf3582d30b0a93c7bfb0ec9e4b6fc"
+  },
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/aircraft-hd-recipe.json",
+    "program/bin/assets/aircraft-materials.pack",
+    "program/bin/assets/locale-base.json",
+    "program/bin/msvcp140_2.dll",
+    "program/program-manifest.json",
+    "program/tools/local_build/aircraft_hd.py"
+  ],
+  "translation_payloads": {
+    "ru-RU": {
+      "versions": {
+        "0.5.6": "ad75cce6ed164f00851a426d83a6a14e26c2a8900efa7690fb50198339e3c5e0",
+        "0.5.7": "1d9a1a645787fe27a0d7c904dd33bdcfb97535489b1892af478bb30875e1ae56",
+        "0.5.8": "1fd4e515360cc953966cab9198d4bd09f2b001fc97523df18dd29a9ffb46e3ac"
+      },
+      "identical_payload_files": 78
+    },
+    "es-ES": {
+      "versions": {
+        "0.5.6": "607452d52b0c21b63997ff302733f1074939854577f2cd232b26989381ad7f58",
+        "0.5.7": "89149c43261761fe8ba79e762aea328cdfafae827849b5765232b6e84b3759ac",
+        "0.5.8": "bb60e5965ddfa378ab699214d7223a9a7ccbe9c660e8d1198d414e5807e7d330"
+      },
+      "identical_payload_files": 78
+    },
+    "en-US": {
+      "versions": {
+        "0.5.6": "4b3c35e4ea8564b29d313f3882db059589a83a160aa05f73e6e0e5d0f5a190e4",
+        "0.5.7": "f150ed710815a6f205859e715ac6e223625bd50bd57ef82d9eb50bc45f04897c",
+        "0.5.8": "adda2e940b0d47f72ac576f5211c014cab1df55fb53db68e674731914d5a178e"
+      },
+      "identical_payload_files": 72
+    }
+  }
+}

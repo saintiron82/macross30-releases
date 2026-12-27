@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T02:26:14.988497+00:00",
+  "updated_at": "2026-12-27T13:44:47.000123+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.7"
+      "version": "0.5.8"
     },
     "launcher": {
       "version": "0.3.18"
@@ -25,15 +25,15 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.7",
+        "version": "0.5.8",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.7",
+        "version": "0.5.8",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.7",
+        "version": "0.5.8",
         "text_revision": "corrections-1980"
       }
     }
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.8",
+      "component": "game",
+      "version": "0.5.8",
+      "title": {
+        "ko": "전투 중 멈춤과 기체 도색 수정, 메뉴 개선",
+        "en": "Battle freeze and paint fixes, better menus"
+      },
+      "body": {
+        "ko": "- 전투 중 소리만 나고 화면이 멈추던 문제를 고쳤습니다.\n- 전투에서 YF-25의 일부 색상이 다른 도색으로 나오던 문제를 고쳤습니다.\n- 일부 기체에 HD 텍스처와 고품질 재질이 적용되지 않던 문제를 고쳤습니다.\n- F1을 누르면 메뉴가 열리고, 전체 화면에서 단축키를 안내합니다.\n- 키보드와 패드 설정 창을 번역했습니다.\n- Visual C++ 런타임이 없는 PC에서도 게임이 실행됩니다.",
+        "en": "- Fixed a freeze in battle where the picture stopped while the sound went on.\n- Fixed some YF-25 colors showing the wrong paint in battle.\n- Fixed aircraft that were missing HD textures and high-quality materials.\n- F1 opens the menu, and the shortcut keys are shown in fullscreen.\n- Translated the keyboard and controller settings.\n- The game now runs on PCs without the Visual C++ runtime."
+      }
+    },
     {
       "id": "launcher-0.3.18",
       "component": "launcher",
