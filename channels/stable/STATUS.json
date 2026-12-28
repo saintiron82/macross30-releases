@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-28T15:14:09.557252+00:00",
+  "updated_at": "2026-12-28T15:17:44.349238+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.8"
+      "version": "0.5.9"
     },
     "launcher": {
       "version": "0.3.19"
@@ -25,16 +25,20 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.8",
+        "version": "0.5.9",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.8",
+        "version": "0.5.9",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.8",
+        "version": "0.5.9",
         "text_revision": "corrections-1980"
+      },
+      "fr-FR": {
+        "version": "0.5.9",
+        "text_revision": "v1"
       }
     }
   },
@@ -55,6 +59,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.9",
+      "component": "game",
+      "version": "0.5.9",
+      "title": {
+        "ko": "격납고 멈춤·갑판 회전 수정, 프랑스어 추가",
+        "en": "Hangar freeze and deck spin fixes, French added"
+      },
+      "body": {
+        "ko": "- 함교에서 격납고로 들어갈 때 화면이 멈추던 문제를 고쳤습니다.\n- FPS 제한을 껐을 때 출격 전 갑판에서 기체가 저절로 돌던 문제를 고쳤습니다.\n- 프랑스어를 추가했습니다(이미지는 영어).",
+        "en": "- Fixed a freeze when going from the bridge to the hangar.\n- Fixed the aircraft turning by itself on the deck before launch when the FPS limit was off.\n- Added French text (images stay in English)."
+      }
+    },
     {
       "id": "launcher-0.3.19",
       "component": "launcher",

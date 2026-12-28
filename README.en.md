@@ -6,7 +6,7 @@ See the installed and next game versions, and switch using game files and langua
 
 **[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.19/Macross30-launcher-0.3.19.zip)**
 
-Game **0.5.8** · Launcher **0.3.19** · Windows x64 test release.
+Game **0.5.9** · Launcher **0.3.19** · Windows x64 test release.
 
 ## Install and play
 
@@ -23,7 +23,7 @@ The common program package contains a precompiled Windows game executable. Requi
 ## Languages and features
 
 - **English:** the 0.3.8 base pack plus 1,980 corrections in a separate 0.3.9 text layer.
-- **Russian v6-r2 / Spanish v3:** text packs using the English image base. Translation/display review is ongoing; please report issues, including text clipping.
+- **Russian v6-r2 / Spanish v3 / French v1:** text packs using the English image base. Translation/display review is ongoing; please report issues, including text clipping.
 - **Korean:** available as a separate language pack.
 - **Japanese:** uses the original game data; no Japanese language pack is required.
 - Keyboard/gamepad input, remappable controls and FHD/QHD resolution options are supported. Performance depends on hardware, settings and scene.
