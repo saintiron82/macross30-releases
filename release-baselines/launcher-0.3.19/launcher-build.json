@@ -1,0 +1,11 @@
+{
+  "version": "0.3.19",
+  "baseline": "89819f0",
+  "source": "303aa92",
+  "sha256": "020c3d36ba56fcb533300984015c0d7815a055eab7d36ec1431fe38affb9a360",
+  "patch_sha256": "cd4a1a07a2280a0209662b2f6d7cde187a6f8c1d576f3d72c34e3e436e42ebc6",
+  "privacy": {
+    "owned_members_verified": 25,
+    "owned_python_modules_verified": 8
+  }
+}

@@ -1,0 +1,165 @@
+diff --git a/tools/launcher-python/app.py b/tools/launcher-python/app.py
+index 22d377c..e8922ee 100644
+--- a/tools/launcher-python/app.py
++++ b/tools/launcher-python/app.py
+@@ -16,7 +16,7 @@ import tkinter as tk
+ from tkinter import ttk, filedialog, messagebox
+ import webbrowser
+ from PIL import Image, ImageOps, ImageTk, ImageGrab, ImageDraw
+-from backend import Backend, VERSION, LOCALES, localized, update_plan, version_from, sha, detect_workspace_root
++from backend import Backend, VERSION, LOCALES, localized, pack_line, update_plan, version_from, sha, detect_workspace_root
+ from i18n import TEXT
+ from bundle_runtime import recover_bundle, load_hero
+ from launch_options import GRAPHICS_VALUES, RESOLUTIONS
+@@ -503,10 +503,8 @@ class Launcher(tk.Tk):
+             if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+                 version = '—' if installed.get('language_ready') else w['missing']
+             channel = self.state['manifest'] or {}
+-            latest = version_from((channel.get('locale_packs') or {}).get(locale) or (channel.get('language_packs') or {}).get(locale, {})) or w['unknown']
+-            version_text = w['packInstalled'].format(version=version)
+-            if latest != version or plan.get('language'):
+-                version_text += ' · '+w['packRequired'].format(version=latest)
++            latest = version_from((channel.get('locale_packs') or {}).get(locale) or (channel.get('language_packs') or {}).get(locale, {}))
++            version_text = pack_line(w, version, latest, plan.get('language'))
+         self.language_version.configure(text=version_text)
+         status = w['unknown'] if self.checking else w['switchLocal'] if self.state.get('local_switch') and not locked else w['needsUpdate'] if self.message_key == 'ready' and any(plan.values()) else w.get(self.message_key, self.message_key)
+         active = not self.state['running'] and (self.state['busy'] or (self.worker_active and not self.checking))
+diff --git a/tools/launcher-python/backend.py b/tools/launcher-python/backend.py
+index 306b0c2..b7b9fca 100644
+--- a/tools/launcher-python/backend.py
++++ b/tools/launcher-python/backend.py
+@@ -32,7 +32,7 @@ from pack_registry import matches_digest
+ BASE = 'https://github.com/saintiron82/macross30-releases/releases/latest/download/'
+ METADATA_BASE = 'https://raw.githubusercontent.com/saintiron82/macross30-releases/main/channels/stable/'
+ LOCALES = ('ko-KR', 'en-US', 'ja-JP')
+-VERSION = '0.3.18'
++VERSION = '0.3.19'
+ REPORT_ENDPOINT = 'https://macross30-log-relay.saintiron82.workers.dev'
+ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+ EXTERNAL_PROCESS_LOCK = threading.Lock()
+@@ -106,6 +106,14 @@ def update_plan(installed, locale):
+             'language': locale != 'ja-JP' and installed.get('language_status') != 2}
+ 
+ 
++def pack_line(words, installed, required, update):
++    """installed is the version in the receipt; for a text pack it is that of the data below. required is '' while the release is unknown."""
++    if required and not update:
++        return words['packInstalled'].format(version=required)      # what is installed has the checksum of the required pack
++    line = words['packInstalled'].format(version=installed)
++    return line+' · '+words['packRequired'].format(version=required) if required else line
++
++
+ def detect_workspace_root():
+     if getattr(sys, 'frozen', False):return None
+     root=Path(__file__).resolve().parents[2]
+diff --git a/tools/launcher-python/compact_install.py b/tools/launcher-python/compact_install.py
+index 25eb1b5..21f3b70 100644
+--- a/tools/launcher-python/compact_install.py
++++ b/tools/launcher-python/compact_install.py
+@@ -140,6 +140,19 @@ def verified_recovery(root):
+     return {**record, 'files': record['files'].copy(), 'hashes': record['hashes'].copy()}, None
+ 
+ 
++def same_text(root, record, text_pack):
++    """Are the installed text and that of this release equal byte by byte? The newer of the two declares it: going back, that is the installed release."""
++    if record['text'] in text_pack.get('reusable_from_manifest_sha256', ()):
++        return True
++    try:
++        known = json.loads(safe(root, f".local-build/release-metadata/{record['version']}.json").read_bytes())
++        installed = portable_locale.metadata(known).get(record['locale'], {})
++    except (OSError, ValueError, KeyError):
++        return False
++    return (record['text'] is not None and installed.get('manifest_sha256') == record['text']
++            and text_pack.get('manifest_sha256') in installed.get('reusable_from_manifest_sha256', ()))
++
++
+ def patch_baseline(root, state, manifest, locale):
+     if not state['core_ready'] or not state['language_ready'] or state['runtime_status'] == 2:
+         return None
+@@ -151,7 +164,7 @@ def patch_baseline(root, state, manifest, locale):
+     if record['locale'] != locale or record['plan'] != language.get('plan_sha256') or record['elf_sha256'] != language.get('elf_sha256'):
+         return None
+     text_pair = {record['text'], text}
+-    if record['text'] != text and not (record['text'] in text_pack.get('reusable_from_manifest_sha256', ()) or
++    if record['text'] != text and not (same_text(root, record, text_pack) or
+                                         text_pair.issubset(TEXT_REVISIONS.get(locale, ())) or
+                                         text_pair.issubset(VERIFIED_TEXT_TRANSITIONS.get(locale, ()))):
+         return None
+@@ -171,7 +184,7 @@ def patch_runtime(root, txn, archive, manifest, record):
+     catalog = None
+     normalized_english = NORMALIZED_EN_TEXT | VERIFIED_TEXT_TRANSITIONS['en-US']
+     # A verified payload match includes the installed English catalog bytes.
+-    same_text_payload = record['text'] in text_pack.get('reusable_from_manifest_sha256', ())
++    same_text_payload = same_text(root, record, text_pack)
+     if not same_text_payload and ((record['text'] in normalized_english) != (target_text in normalized_english)):
+         active = json.loads(safe(root, ACTIVE).read_bytes())
+         if active.get('native_ui') != NATIVE_UI or NATIVE_UI not in record['files']:
+diff --git a/tools/launcher-python/test_compact_install.py b/tools/launcher-python/test_compact_install.py
+index fa6bf36..56aa5a8 100644
+--- a/tools/launcher-python/test_compact_install.py
++++ b/tools/launcher-python/test_compact_install.py
+@@ -239,6 +239,27 @@ class CompactUpdateTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError, 'Invalid text-pack reuse identities'):
+             compact.patch_baseline(self.root, state, manifest, 'en-US')
+ 
++    def test_going_back_reuses_the_text_that_the_installed_release_declared(self):
++        # The older release cannot name the newer one; 0.5.8 -> 0.5.7 in English prepared the whole game again (about 100 GB on the way).
++        state = dict(core_ready=True, language_ready=True, runtime_status=1)
++        newer, older = 'a' * 64, 'c' * 64
++        def row(version, manifest, **more):
++            return dict(file=f'Macross30-text-en-US-{version}.zip', bytes=1, sha256='b' * 64, manifest_sha256=manifest, **more)
++        record = dict(version='0.5.8', locale='en-US', base='en-US', text=newer, plan='plan', elf_sha256='elf', runtime_layout='layout')
++        (self.root/compact.RECEIPT).write_text(json.dumps(record))
++        target = dict(version='0.5.7', language_packs={'en-US': dict(plan_sha256='plan', elf_sha256='elf')}, locale_packs={'en-US': row('0.5.7', older)})
++        known = self.root/'.local-build/release-metadata/0.5.8.json'
++        known.parent.mkdir(parents=True, exist_ok=True)
++        def installed(value):
++            known.write_text(json.dumps(dict(locale_packs={'en-US': value})))
++            return compact.patch_baseline(self.root, state, target, 'en-US')
++        self.assertIsNone(compact.patch_baseline(self.root, state, target, 'en-US'))               # no metadata of the installed release
++        self.assertEqual(record, installed(row('0.5.8', newer, reusable_from_manifest_sha256=[older])))
++        self.assertIsNone(installed(row('0.5.8', newer, reusable_from_manifest_sha256=['d' * 64])))
++        self.assertIsNone(installed(row('0.5.8', 'e' * 64, reusable_from_manifest_sha256=[older])))  # not the pack that is installed
++        known.write_text('damaged')
++        self.assertIsNone(compact.patch_baseline(self.root, state, target, 'en-US'))
++
+     def test_unrecognized_file_in_managed_folder_is_preserved(self):
+         extra = self.root/'bin/user.txt'
+         extra.write_text('personal')
+diff --git a/tools/launcher-python/test_pack_line.py b/tools/launcher-python/test_pack_line.py
+new file mode 100644
+index 0000000..6bb914f
+--- /dev/null
++++ b/tools/launcher-python/test_pack_line.py
+@@ -0,0 +1,24 @@
++import unittest
++
++from backend import pack_line
++from i18n import TEXT
++
++
++class PackLineTests(unittest.TestCase):
++    """The line under the language of the game. The receipt of an English, Russian or Spanish installation keeps the version of the data
++    below the text pack (0.4.0), the release names the version of the text pack (0.5.8)."""
++
++    def test_the_required_pack_is_installed(self):
++        self.assertEqual(pack_line(TEXT['en'], '0.4.0', '0.5.8', False), 'Installed pack 0.5.8')
++        self.assertEqual(pack_line(TEXT['ko'], '0.4.0', '0.4.0', False), '설치된 언어팩 0.4.0')
++
++    def test_another_pack_is_required(self):
++        self.assertEqual(pack_line(TEXT['en'], '0.4.0', '0.5.8', True), 'Installed pack 0.4.0 · Required pack 0.5.8')
++        self.assertEqual(pack_line(TEXT['ko'], TEXT['ko']['missing'], '0.4.0', True), f"설치된 언어팩 {TEXT['ko']['missing']} · 필요한 언어팩 0.4.0")
++
++    def test_the_release_is_not_known_yet(self):
++        self.assertEqual(pack_line(TEXT['en'], '0.4.0', '', False), 'Installed pack 0.4.0')
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/version.txt b/tools/launcher-python/version.txt
+index 54b2ed5..9ec8136 100644
+--- a/tools/launcher-python/version.txt
++++ b/tools/launcher-python/version.txt
+@@ -1 +1 @@
+-0.3.18
++0.3.19

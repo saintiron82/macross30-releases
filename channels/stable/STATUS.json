@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T13:44:47.000123+00:00",
+  "updated_at": "2026-12-28T15:14:09.557252+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.5.8"
     },
     "launcher": {
-      "version": "0.3.18"
+      "version": "0.3.19"
     },
     "language_packs": {
       "ko-KR": {
@@ -55,6 +55,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.19",
+      "component": "launcher",
+      "version": "0.3.19",
+      "title": {
+        "ko": "이전 버전으로 돌아갈 때 용량 문제 수정",
+        "en": "Going back to an older version needs no extra space"
+      },
+      "body": {
+        "ko": "- 영어·러시아어·스페인어판에서 이전 버전으로 돌아갈 때 게임을 통째로 다시 준비하던 문제를 고쳤습니다.\n- 언어 팩 버전을 잘못 표시하던 문제를 고쳤습니다.",
+        "en": "- Going back to an older version no longer prepares the whole game again (English, Russian, Spanish).\n- Fixed a wrong language pack version on the main screen."
+      }
+    },
     {
       "id": "game-0.5.8",
       "component": "game",
