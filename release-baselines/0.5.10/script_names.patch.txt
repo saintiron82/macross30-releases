@@ -1,0 +1,179 @@
+diff --git a/native/macross30/script_text.cpp b/native/macross30/script_text.cpp
+new file mode 100644
+index 0000000..d604ff9
+--- /dev/null
++++ b/native/macross30/script_text.cpp
+@@ -0,0 +1,94 @@
++/* The scripts of the game hold a few texts themselves: names of speakers without a pilot record, two questions and one message.
++ * The language packs replace the text resources only, so these stayed Japanese. The functions that take them from the scripts are
++ * called through the function table; the calls go through here and get the text of the language of the game. */
++#include "recompiled/ppu_recomp.h"
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++
++extern "C" {
++extern uint8_t* vm_base;
++void ppu_register_function(uint64_t address, void (*function)(ppu_context*));
++extern PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
++}
++
++namespace {
++struct Text { const char *japanese, *translated[5]; };
++constexpr const char* kLocales[5] = {"ko-KR", "en-US", "fr-FR", "ru-RU", "es-ES"};
++const Text kTexts[] = {
++#define SCRIPT_TEXT(ja, ko, en, fr, ru, es) {ja, {ko, en, fr, ru, es}},
++#include "script_text.def"
++#undef SCRIPT_TEXT
++};
++/* sq_1150: this, the name of the quest, that. The words are those of R_SystemTextSQ_Msg01 and 02. */
++const Text kDoneBefore = {"サブクエスト【", {"서브 퀘스트 【", "Subquest 【", "Quête annexe 【", "Условия побочного задания «", "Misión secundaria 【"}};
++const Text kDoneAfter = {"】の条件を満たしました", {"】 조건을 충족했습니다!", "】 requirements met!", "】 : conditions remplies !", "» выполнены!", "】: ¡requisitos cumplidos!"}};
++
++constexpr uint32_t kLongest = 512, kRoom = 0xA0 + kLongest;   /* the room holds a frame header, a string and the text, a multiple of 16 */
++int g_locale = -1;
++
++const char* guest(uint64_t address) { return reinterpret_cast<const char*>(vm_base + uint32_t(address)); }
++
++/* -> false: leave the text as it is */
++bool translate(const char* source, char (&out)[kLongest])
++{
++    const size_t length = strnlen(source, kLongest);
++    if (!length || length == kLongest) return false;
++    for (const Text& text : kTexts)
++        if (!std::strcmp(source, text.japanese)) {
++            std::strcpy(out, text.translated[g_locale]);
++            return true;
++        }
++    const size_t before = std::strlen(kDoneBefore.japanese), after = std::strlen(kDoneAfter.japanese);
++    if (length < before + after || std::memcmp(source, kDoneBefore.japanese, before) ||
++        std::strcmp(source + length - after, kDoneAfter.japanese)) return false;
++    const char *first = kDoneBefore.translated[g_locale], *last = kDoneAfter.translated[g_locale];
++    const size_t name = length - before - after;
++    if (std::strlen(first) + name + std::strlen(last) >= kLongest) return false;
++    std::strcpy(out, first);
++    std::strncat(out, source + before, name);
++    std::strcat(out, last);
++    return true;
++}
++
++/* std::string of the game: the text itself up to 15 bytes or a pointer to it at 4, the length at 0x14, the capacity at 0x18 */
++constexpr uint32_t kString = 0x20;
++const char* characters(uint32_t string) { return guest(vm_read32(string + 0x18) < 16 ? string + 4 : vm_read32(string + 4)); }
++
++/* The callee copies the text, so it only has to live on the stack of the calling thread until the call is over. */
++template <void (*Original)(ppu_context*), int Argument, bool String>
++void translated(ppu_context* ctx)
++{
++    char text[kLongest];
++    const uint32_t given = uint32_t(ctx->gpr[Argument]);
++    if (!given || !translate(String ? characters(given) : guest(given), text)) { Original(ctx); return; }
++    const uint64_t stack = ctx->gpr[1];
++    ctx->gpr[1] = stack - kRoom;
++    vm_write64(ctx->gpr[1], stack);
++    const uint32_t string = uint32_t(ctx->gpr[1]) + 0x80, letters = string + kString, length = uint32_t(std::strlen(text));
++    std::strcpy(reinterpret_cast<char*>(vm_base + letters), text);
++    if (String) {
++        std::memset(vm_base + string, 0, kString);
++        if (length < 16) std::strcpy(reinterpret_cast<char*>(vm_base + string + 4), text);
++        else vm_write32(string + 4, letters);
++        vm_write32(string + 0x14, length);
++        vm_write32(string + 0x18, length < 16 ? 15 : length);
++    }
++    ctx->gpr[Argument] = String ? string : letters;
++    Original(ctx);
++    while (auto next = g_trampoline_fn) { g_trampoline_fn = nullptr; next(ctx); }    /* the rest of the call, as the lifted code runs it */
++    ctx->gpr[1] = stack;
++}
++}
++
++/* after ppu_recomp_register(), which fills the function table */
++extern "C" void macross_script_text_install(void)
++{
++    const char* locale = std::getenv("MACROSS_GAME_LANGUAGE");
++    for (int i = 0; locale && i < 5; ++i)
++        if (!std::strcmp(locale, kLocales[i])) g_locale = i;
++    if (g_locale < 0) return;                                                         /* Japanese */
++    ppu_register_function(0x0030A450, translated<func_0030A450, 4, true>);            /* SYS_AddPilotAlias(pilot, std::string name) */
++    ppu_register_function(0x0030AF14, translated<func_0030AF14, 3, false>);           /* SYS_OpenSystemDialogYN(text, first) */
++    ppu_register_function(0x00107668, translated<func_00107668, 3, false>);           /* SYS_CreateActionLog(text, colour) */
++}
+diff --git a/native/macross30/script_text.def b/native/macross30/script_text.def
+new file mode 100644
+index 0000000..24d2b77
+--- /dev/null
++++ b/native/macross30/script_text.def
+@@ -0,0 +1,33 @@
++// Texts that the scripts of the game hold themselves, outside the text resources: names of speakers and two questions.
++// Japanese, Korean, English, French, Russian, Spanish. The words are those of the quest board and the dialogue of each language.
++SCRIPT_TEXT("市民", "시민", "Citizen", "Citoyen", "Горожанин", "Ciudadano")
++SCRIPT_TEXT("賞金首", "현상수배범", "Bounty Target", "Cible à prime", "Разыскиваемый", "Fugitivo con recompensa")
++SCRIPT_TEXT("凄腕の賞金首", "실력 좋은 현상수배범", "Expert Bounty Target", "Cible à prime chevronnée", "Разыскиваемый мастер", "Fugitivo experto")
++SCRIPT_TEXT("腕利きの賞金首", "솜씨 좋은 현상수배범", "Skilled Bounty Target", "Cible à prime habile", "Опытный разыскиваемый", "Fugitivo hábil")
++SCRIPT_TEXT("脱走賞金首", "탈주한 현상수배범", "Escaped Bounty Target", "Cible à prime évadée", "Беглый разыскиваемый", "Fugitivo evadido")
++SCRIPT_TEXT("スピード自慢の賞金首", "속도를 자랑하는 현상수배범", "Speed-Loving Bounty Target", "Cible à prime fan de vitesse", "Разыскиваемый лихач", "Fugitivo amante de la velocidad")
++SCRIPT_TEXT("一匹狼の賞金首", "외톨이 현상수배범", "Lone-Wolf Bounty Target", "Cible à prime solitaire", "Разыскиваемый одиночка", "Fugitivo solitario")
++SCRIPT_TEXT("孤高の賞金首", "고고한 현상수배범", "Solitary Bounty Target", "Cible à prime farouche", "Нелюдимый разыскиваемый", "Fugitivo altivo")
++SCRIPT_TEXT("狂戦士賞金首", "광전사 현상수배범", "Berserker Bounty Target", "Cible à prime berserker", "Разыскиваемый берсерк", "Fugitivo enloquecido")
++SCRIPT_TEXT("暴走ゼントラーディ", "폭주한 젠트라디", "Rampaging Zentradi", "Zentradi déchaîné", "Обезумевший зентради", "Zentradi descontrolado")
++SCRIPT_TEXT("ゼントラン暴徒リーダー", "젠트란 폭도 리더", "Zentran Mob Leader", "Chef des émeutiers zentrans", "Главарь бунтовщиков-зентранов", "Líder de los zentran amotinados")
++SCRIPT_TEXT("メルトラン暴徒リーダー", "멜트란 폭도 리더", "Meltran Mob Leader", "Cheffe des émeutières meltrans", "Главарь бунтовщиц-мельтранок", "Líder de las meltran amotinadas")
++SCRIPT_TEXT("炭鉱労働者", "탄광 노동자", "Coal Miner", "Mineur", "Шахтёр", "Minero")
++SCRIPT_TEXT("盗賊", "도적", "Bandit", "Bandit", "Бандит", "Bandido")
++SCRIPT_TEXT("囚人", "죄수", "Prisoner", "Prisonnier", "Заключённый", "Prisionero")
++SCRIPT_TEXT("ハーヴァマール兵士？", "하바말 병사?", "Havamal Soldier?", "Soldat de Havamal ?", "Солдат «Хавамаля»?", "¿Soldado de Havamal?")
++SCRIPT_TEXT("達人", "달인", "The Master", "Le Maître", "Мастер", "El Maestro")
++SCRIPT_TEXT("脱走兵", "탈영병", "Deserter", "Déserteur", "Дезертир", "Desertor")
++SCRIPT_TEXT("バーサク兄", "버서크 형", "Elder Berserk Brother", "Frère enragé aîné", "Старший брат-берсерк", "Hermano Berserk mayor")
++SCRIPT_TEXT("バーサク弟", "버서크 동생", "Younger Berserk Brother", "Frère enragé cadet", "Младший брат-берсерк", "Hermano Berserk menor")
++SCRIPT_TEXT("ウロボロスの狼", "우로보로스의 늑대", "Wolf of Ouroboros", "Loup d'Ouroboros", "Волк Уробороса", "Lobo de Ouroboros")
++SCRIPT_TEXT("暴走ハンター", "폭주한 헌터", "Rampaging Hunter", "Chasseur déchaîné", "Обезумевший охотник", "Cazador descontrolado")
++SCRIPT_TEXT("ゼントラーディの女？", "젠트라디 여성?", "Zentradi Woman?", "Femme zentradi ?", "Женщина-зентради?", "¿Mujer zentradi?")
++SCRIPT_TEXT("新星インダストリー社員", "신세이 인더스트리 직원", "Shinsei Industry Employee", "Employé de Shinsei Industry", "Сотрудник «Синсэй Индастри»", "Empleado de Shinsei Industry")
++SCRIPT_TEXT("熱狂的ミレーヌファン", "열광적인 밀레느 팬", "Fanatical Mylene Fan", "Fan inconditionnel de Mylene", "Ярый фанат Милен", "Fan acérrimo de Mylene")
++SCRIPT_TEXT("熱狂的ミーナファン", "열광적인 미나 팬", "Fanatical Mina Fan", "Fan inconditionnel de Mina", "Ярый фанат Мины", "Fan acérrimo de Mina")
++SCRIPT_TEXT("ゼントラーディ", "젠트라디", "Zentradi", "Zentradi", "Зентради", "Zentradi")
++SCRIPT_TEXT("メルトランディ", "멜트란디", "Meltrandi", "Meltrandi", "Мельтранди", "Meltrandi")
++SCRIPT_TEXT("アイシャ＆ミーナ", "아이샤 & 미나", "Aisha & Mina", "Aisha et Mina", "Айша и Мина", "Aisha y Mina")
++SCRIPT_TEXT("テストフライトを行いますか？", "시험 비행을 하시겠습니까?", "Start the test flight?", "Commencer le vol d'essai ?", "Начать испытательный полёт?", "¿Iniciar el vuelo de prueba?")
++SCRIPT_TEXT("もう一度テストフライトを行いますか？", "시험 비행을 다시 하시겠습니까?", "Repeat the test flight?", "Refaire le vol d'essai ?", "Повторить испытательный полёт?", "¿Repetir el vuelo de prueba?")
+diff --git a/native/release040/accepted-m29/ppu_sysprx.cpp b/native/release040/accepted-m29/ppu_sysprx.cpp
+index 8eea6e3..c7a0285 100644
+--- a/native/release040/accepted-m29/ppu_sysprx.cpp
++++ b/native/release040/accepted-m29/ppu_sysprx.cpp
+@@ -586,6 +586,7 @@ static void gcm_guest_write32(unsigned int addr, unsigned int val) { vm_write32(
+ extern "C" void cellGcm_fifo_recycle(unsigned int ctx_ea);
+ extern "C" int cellGcm_fifo_recycle_count(unsigned int ctx_ea, unsigned int count);
+ extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
++extern "C" void macross_script_text_install(void);
+ static void hle_gcm_callback(ppu_context* ctx)
+ {
+     const int result = cellGcm_fifo_recycle_count((unsigned int)ctx->gpr[3],
+@@ -977,6 +978,7 @@ extern "C" void ppu_sysprx_register(void)
+     /* Route the GCM command-buffer-full callback (invoked indirectly via the
+      * context OPD) into cellGcm_fifo_recycle so the FIFO ring recycles on wrap. */
+     ppu_register_function(GCM_FIFO_CALLBACK_SENTINEL_EA, hle_gcm_callback);
++    macross_script_text_install();   /* texts that the scripts hold themselves */
+     ps3_hle_register_ctx(ps3_compute_nid("sys_initialize_tls"),       "sys_initialize_tls",       sys_initialize_tls);
+     ps3_hle_register_ctx(ps3_compute_nid("sys_time_get_system_time"), "sys_time_get_system_time", sys_time_get_system_time);
+     ps3_hle_register_ctx(ps3_compute_nid("sys_process_is_stack"),     "sys_process_is_stack",     sys_process_is_stack);
+diff --git a/vendor/ps3recomp-master/runtime/ppu/ppu_sysprx.cpp b/vendor/ps3recomp-master/runtime/ppu/ppu_sysprx.cpp
+index 4e23ca1..000ea77 100644
+--- a/vendor/ps3recomp-master/runtime/ppu/ppu_sysprx.cpp
++++ b/vendor/ps3recomp-master/runtime/ppu/ppu_sysprx.cpp
+@@ -586,6 +586,7 @@ static void gcm_guest_write32(unsigned int addr, unsigned int val) { vm_write32(
+ extern "C" void cellGcm_fifo_recycle(unsigned int ctx_ea);
+ extern "C" int cellGcm_fifo_recycle_count(unsigned int ctx_ea, unsigned int count);
+ extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
++extern "C" void macross_script_text_install(void);
+ static void hle_gcm_callback(ppu_context* ctx)
+ {
+     const int result = cellGcm_fifo_recycle_count((unsigned int)ctx->gpr[3],
+@@ -975,6 +976,7 @@ extern "C" void ppu_sysprx_register(void)
+     /* Route the GCM command-buffer-full callback (invoked indirectly via the
+      * context OPD) into cellGcm_fifo_recycle so the FIFO ring recycles on wrap. */
+     ppu_register_function(GCM_FIFO_CALLBACK_SENTINEL_EA, hle_gcm_callback);
++    macross_script_text_install();   /* texts that the scripts hold themselves */
+     ps3_hle_register_ctx(ps3_compute_nid("sys_initialize_tls"),       "sys_initialize_tls",       sys_initialize_tls);
+     ps3_hle_register_ctx(ps3_compute_nid("sys_time_get_system_time"), "sys_time_get_system_time", sys_time_get_system_time);
+     ps3_hle_register_ctx(ps3_compute_nid("sys_process_is_stack"),     "sys_process_is_stack",     sys_process_is_stack);

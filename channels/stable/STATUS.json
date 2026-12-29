@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-29T16:27:01.144578+00:00",
+  "updated_at": "2026-12-29T16:27:41.042686+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.9"
+      "version": "0.5.10"
     },
     "launcher": {
       "version": "0.3.20"
@@ -25,20 +25,20 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.9",
+        "version": "0.5.10",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.9",
+        "version": "0.5.10",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.9",
+        "version": "0.5.10",
         "text_revision": "corrections-1980"
       },
       "fr-FR": {
-        "version": "0.5.9",
-        "text_revision": "v1"
+        "version": "0.5.10",
+        "text_revision": "v2"
       }
     }
   },
@@ -59,6 +59,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.10",
+      "component": "game",
+      "version": "0.5.10",
+      "title": {
+        "ko": "일본어로 남던 이름 번역, 프랑스어 이미지",
+        "en": "Remaining Japanese names translated, French pictures"
+      },
+      "body": {
+        "ko": "- 일부 화자 이름과 질문창이 일본어로 나오던 문제를 고쳤습니다(모든 언어).\n- 프랑스어: 메뉴·지명·제목 이미지와 엔딩 크레딧 번역을 추가하고 글을 다듬었습니다(Mardios Lambda 제작).",
+        "en": "- Fixed some speaker names and questions that stayed in Japanese (all languages).\n- French: translated pictures (menus, places, titles), subtitles for the ending credits and text fixes, made by Mardios Lambda."
+      }
+    },
     {
       "id": "launcher-0.3.20",
       "component": "launcher",
