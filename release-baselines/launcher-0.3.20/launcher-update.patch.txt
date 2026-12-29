@@ -1,0 +1,659 @@
+diff --git a/tools/launcher-python/backend.py b/tools/launcher-python/backend.py
+index b7b9fca..b123e23 100644
+--- a/tools/launcher-python/backend.py
++++ b/tools/launcher-python/backend.py
+@@ -32,7 +32,7 @@ from pack_registry import matches_digest
+ BASE = 'https://github.com/saintiron82/macross30-releases/releases/latest/download/'
+ METADATA_BASE = 'https://raw.githubusercontent.com/saintiron82/macross30-releases/main/channels/stable/'
+ LOCALES = ('ko-KR', 'en-US', 'ja-JP')
+-VERSION = '0.3.19'
++VERSION = '0.3.20'
+ REPORT_ENDPOINT = 'https://macross30-log-relay.saintiron82.workers.dev'
+ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+ EXTERNAL_PROCESS_LOCK = threading.Lock()
+@@ -1005,7 +1005,9 @@ class Backend:
+                        else 'runtimeUpdateLayoutInvalid')
+             raise ValueError(words[message])
+ 
+-    def prepare_compact_update(self, root, txn, staged, state, fresh):
++    def prepare_compact_update(self, root, txn, staged, state, fresh, approved=False):
++        """-> True: done, False: cancelled, 'text': the program is done, the text of this release has to follow in a second step
++        ('approved': the user has already agreed to its download)"""
+         import compact_install
+         import compact_language
+         from i18n import TEXT
+@@ -1021,13 +1023,18 @@ class Backend:
+                 raise ValueError(words['runtimeUpdateFileMismatch'].format(file=mismatch))
+             return record
+         if not fresh and state['core_ready'] and state['runtime_status']==2:
+-            result = compact_language.apply(self, staged, root, txn, locale)
++            result = compact_language.apply(self, staged, root, txn, locale, approved)
+             if result is not None:
+                 return result
+         previous = None if fresh else compact_install.patch_baseline(root, state, self.manifest, locale)
+         if previous is None and can_recover:
+             previous = recover_receipt()
+             can_recover = False
++        # The translation itself was changed: first the program, then the text like a change of the language.
++        keep_text = previous is None and not fresh
++        if keep_text:
++            previous = compact_install.patch_baseline(root, state, self.manifest, locale, keep_text=True)
++        agreed = False
+         if previous is not None:
+             core = self.manifest['files']['program']
+             archive = child(root, '.local-build/downloads/'+core['sha256']+'.zip')
+@@ -1037,15 +1044,19 @@ class Backend:
+                 self.check_status()
+                 if self.stale or self.status['closed']:
+                     raise RuntimeError('Downloads are currently unavailable')
+-                if not self.confirm(dict(kind='patch', plan=dict(core=True, language=False),
+-                                         manifest=self.manifest, locale=locale)):
++                question = dict(kind='patch', plan=dict(core=True, language=keep_text), manifest=self.manifest, locale=locale)
++                if keep_text:
++                    _, rows, archives = compact_language.sources(self, root, locale)
++                    question['artifacts'] = [row for key, row in rows.items() if key not in archives]
++                if not self.confirm(question):
+                     return False
++                agreed = True
+                 self.check_status()
+                 if self.stale or self.status['closed']:
+                     raise RuntimeError('Downloads are currently unavailable')
+                 archive = staged.download(core)
+-            if compact_install.patch_runtime(root, txn, archive, self.manifest, previous):
+-                return True
++            if compact_install.patch_runtime(root, txn, archive, self.manifest, previous, keep_text=keep_text):
++                return ('approved' if agreed else 'text') if keep_text else True
+             if can_recover and compact_install.patch_runtime(root, txn, archive, self.manifest, recover_receipt()):
+                 return True
+         if not fresh:
+@@ -1077,7 +1088,8 @@ class Backend:
+                 if not self.manifest:
+                     self.check()
+                 state = self.inspect()
+-                if fresh or state['runtime_status'] != 2 or state['language_status'] != 2:
++                approved = False
++                while fresh or state['runtime_status'] != 2 or state['language_status'] != 2:
+                     txn = child(root, '.m30-update')
+                     txn.mkdir()
+                     (txn/'owned').write_bytes(compact_install.UPDATE_OWNER)
+@@ -1088,11 +1100,15 @@ class Backend:
+                         staged.disc_cache_source = root
+                         staged.iso_hash_cache = self.iso_hash_cache.copy()
+                         staged.manifest = self.manifest
+-                        if not self.prepare_compact_update(root, txn, staged, state, fresh):
++                        done = self.prepare_compact_update(root, txn, staged, state, fresh, approved)
++                        if not done:
+                             return
+                     finally:
+                         compact_install.recover_update(root)
+-                    self.inspect()
++                    state = self.inspect()
++                    if done is True:
++                        break
++                    approved = done == 'approved'
+                 language = child(root,'.local-build/ui-language.txt')
+                 pending = child(root,'.local-build/ui-language.pending')
+                 if not language.is_file() or language.read_bytes()!=self.config['ui_language'].encode('ascii'):
+diff --git a/tools/launcher-python/compact_install.py b/tools/launcher-python/compact_install.py
+index 21f3b70..27859c4 100644
+--- a/tools/launcher-python/compact_install.py
++++ b/tools/launcher-python/compact_install.py
+@@ -153,7 +153,8 @@ def same_text(root, record, text_pack):
+             and text_pack.get('manifest_sha256') in installed.get('reusable_from_manifest_sha256', ()))
+ 
+ 
+-def patch_baseline(root, state, manifest, locale):
++def patch_baseline(root, state, manifest, locale, keep_text=False):
++    """keep_text: also accept an installation whose text differs from that of this release (patch_runtime then keeps it)."""
+     if not state['core_ready'] or not state['language_ready'] or state['runtime_status'] == 2:
+         return None
+     record = json.loads(safe(root, RECEIPT).read_bytes())
+@@ -164,7 +165,9 @@ def patch_baseline(root, state, manifest, locale):
+     if record['locale'] != locale or record['plan'] != language.get('plan_sha256') or record['elf_sha256'] != language.get('elf_sha256'):
+         return None
+     text_pair = {record['text'], text}
+-    if record['text'] != text and not (same_text(root, record, text_pack) or
++    if keep_text and not (record['text'] and text):
++        return None
++    if record['text'] != text and not (keep_text or same_text(root, record, text_pack) or
+                                         text_pair.issubset(TEXT_REVISIONS.get(locale, ())) or
+                                         text_pair.issubset(VERIFIED_TEXT_TRANSITIONS.get(locale, ()))):
+         return None
+@@ -173,18 +176,19 @@ def patch_baseline(root, state, manifest, locale):
+     return None
+ 
+ 
+-def patch_runtime(root, txn, archive, manifest, record):
++def patch_runtime(root, txn, archive, manifest, record, keep_text=False):
++    """keep_text: the program only. The installation stays out of date until compact_language.apply has replaced the text."""
+     core = manifest['files']['program']
+     if archive.stat().st_size != core['bytes'] or not matches_digest(archive, core['sha256']):
+         raise ValueError('Game update archive identity mismatch')
+     incoming = txn/'next'
+     resources = []
+     text_pack = portable_locale.metadata(manifest).get(record['locale'], {})
+-    target_text = text_pack.get('manifest_sha256')
++    target_text = record['text'] if keep_text else text_pack.get('manifest_sha256')
+     catalog = None
+     normalized_english = NORMALIZED_EN_TEXT | VERIFIED_TEXT_TRANSITIONS['en-US']
+     # A verified payload match includes the installed English catalog bytes.
+-    same_text_payload = same_text(root, record, text_pack)
++    same_text_payload = keep_text or same_text(root, record, text_pack)
+     if not same_text_payload and ((record['text'] in normalized_english) != (target_text in normalized_english)):
+         active = json.loads(safe(root, ACTIVE).read_bytes())
+         if active.get('native_ui') != NATIVE_UI or NATIVE_UI not in record['files']:
+diff --git a/tools/launcher-python/compact_language.py b/tools/launcher-python/compact_language.py
+index c57f132..439b042 100644
+--- a/tools/launcher-python/compact_language.py
++++ b/tools/launcher-python/compact_language.py
+@@ -34,7 +34,8 @@ def link(source, dest):
+         shutil.copyfile(source,dest)
+ 
+ 
+-def apply(launcher, staged, root, txn, locale):
++def sources(launcher, root, locale):
++    """-> base language, the packs that the language needs and the files of those that are on this PC; None: not possible this way"""
+     manifest = launcher.manifest
+     text = portable_locale.metadata(manifest).get(locale)
+     base = 'en-US' if text else locale
+@@ -61,12 +62,21 @@ def apply(launcher, staged, root, txn, locale):
+             if file.is_file() and file.stat().st_size==row['bytes'] and matches_digest(file,row['sha256']):
+                 archives[key] = file
+                 break
++    return base,rows,archives
++
++
++def apply(launcher, staged, root, txn, locale, approved=False):
++    manifest = launcher.manifest
++    found = sources(launcher,root,locale)
++    if found is None:
++        return None
++    base,rows,archives = found
+     missing = [row for key,row in rows.items() if key not in archives]
+     if missing:
+         launcher.check_status()
+         if launcher.stale or launcher.status['closed']:
+             raise RuntimeError('Downloads are currently unavailable')
+-        if not launcher.confirm(dict(kind='patch',plan=dict(core=False,language=True),
++        if not approved and not launcher.confirm(dict(kind='patch',plan=dict(core=False,language=True),
+                         manifest=manifest,locale=locale,artifacts=missing)):
+             return False
+         launcher.check_status()
+diff --git a/tools/launcher-python/test_compact_install.py b/tools/launcher-python/test_compact_install.py
+index 56aa5a8..03a7a05 100644
+--- a/tools/launcher-python/test_compact_install.py
++++ b/tools/launcher-python/test_compact_install.py
+@@ -178,6 +178,71 @@ class CompactUpdateTests(unittest.TestCase):
+                 self.assertEqual((state['core_ready'], state['installed_version'], state['runtime_status']), (True, '0.5.8', 2))
+                 (self.root/library).unlink()
+ 
++    def test_a_translation_that_really_changed_follows_the_program(self):
++        # French 0.5.9 -> 0.5.10 stopped with "the existing data could not be verified for reuse"; the same on the way back.
++        import contextlib
++        from backend import Backend
++        import compact_language
++        import portable_locale
++        _, archive = self.package('0.5.9', b'game 0.5.9')
++        with zipfile.ZipFile(archive) as package:
++            layout, guard = compact.layout_id(lambda name: package.read('program/' + name)), package.read('program/' + compact.GUARD)
++        manifest, archive = self.package('0.5.10', b'game 0.5.10')
++        elf = hashlib.sha256(b'elf').hexdigest()
++        def pack(name, letter):
++            return dict(file=name, bytes=1, sha256=letter*64, plan_sha256='plan', elf_sha256=elf)
++        manifest.update(language_packs={'en-US': pack('Macross30-language-en-US-0.5.9.zip', 'b')}, features=dict(runtime_only_update_from=['0.5.9']),
++                        locale_packs={'fr-FR': dict(file='Macross30-text-fr-FR-0.5.10.zip', bytes=1, sha256='c'*64, manifest_sha256='d'*64)})
++        channel = self.root/'channel'
++        channel.mkdir()
++        manifest['files']['program']['file'] = archive.name
++        for cached, agrees, continues in (False, True, True), (True, True, True), (False, False, True), (False, True, False):
++            with self.subTest(cached=cached, agrees=agrees, continues=continues):
++                record = self.installed({compact.EXE: b'game 0.5.9', compact.GUARD: guard, 'bin/EBOOT.en-US.elf': b'elf', 'bin/EBOOT.ja-JP.elf': b'elf',
++                                         compact.ACTIVE: b'{"runtime_exe_sha256": "old"}'})
++                record.update(version='0.5.9', locale='fr-FR', base='en-US', text='a'*64, runtime_layout=layout)
++                (self.root/compact.RECEIPT).write_text(json.dumps(record))
++                compact.recover_update(self.root)
++                (self.root/'disc.iso').write_bytes(b'iso')
++                questions, downloads = [], []
++                backend = Backend(self.root/'bridge.exe', self.root/'settings.json', confirm=lambda q: questions.append(q) or agrees)
++                backend.config.update(folder=str(self.root), game_language='fr-FR', ui_language='en', iso=str(self.root/'disc.iso'))
++                backend.manifest, backend.stale, backend.status = manifest, False, dict(closed=False)
++                backend.channel_dir = channel if cached else None
++                if cached:
++                    (channel/archive.name).write_bytes(archive.read_bytes())
++                def download(_, row):
++                    downloads.append(row['file'])
++                    return archive if row['file'] == archive.name else self.root/row['file']
++                def prepare(root, txn, staged, manifest, locale, base, archives):
++                    if not continues:
++                        raise RuntimeError('connection lost')
++                    now = json.loads((root/compact.RECEIPT).read_bytes())
++                    self.assertEqual((now['version'], now['text']), ('0.5.10', 'a'*64))    # the program is done, the text is still the old one
++                    (txn/'next/.local-build').mkdir(parents=True)
++                    (txn/'next'/compact.RECEIPT).write_text(json.dumps(dict(now, text='d'*64)))
++                    compact.replace_prepared(root, txn, previous_files=now['files'], patch=[])
++                with patch.object(portable_locale, 'stopped', lambda root: contextlib.nullcontext()), patch.object(Backend, 'check_status'), \
++                     patch.object(Backend, 'download', download), patch.object(compact_language, 'prepare', prepare):
++                    if continues:
++                        self.assertEqual(backend.play_compact(self.root, prepare_only=True), True if agrees else None)
++                    else:
++                        with self.assertRaisesRegex(RuntimeError, 'connection lost'):
++                            backend.play_compact(self.root, prepare_only=True)
++                        state = compact.status(self.root, manifest, 'fr-FR')
++                        self.assertEqual((state['core_ready'], state['runtime_status'], state['language_status']), (True, 2, 1))
++                        continues = True                                                    # the next start does the rest
++                        self.assertTrue(backend.play_compact(self.root, prepare_only=True))
++                now = json.loads((self.root/compact.RECEIPT).read_bytes())
++                self.assertEqual((now['version'], now['text']), ('0.5.10', 'd'*64) if agrees else ('0.5.9', 'a'*64))
++                self.assertEqual((self.root/compact.EXE).read_bytes(), b'game 0.5.10' if agrees else b'game 0.5.9')
++                self.assertEqual(self.save.read_bytes(), b'my save')
++                packs = ['Macross30-language-en-US-0.5.9.zip', 'Macross30-text-fr-FR-0.5.10.zip']
++                self.assertEqual([row['file'] for row in questions[0]['artifacts']], packs)      # one question names everything
++                self.assertEqual(questions[0]['plan']['core'], not cached)
++                if agrees and continues and len(downloads) == len(set(downloads)):
++                    self.assertEqual((len(questions), downloads), (1, packs if cached else [archive.name, *packs]))
++
+     def test_hd_textures_that_were_made_again_do_not_break_the_installation(self):
+         textures = 'bin/assets/aircraft-hd.pack'
+         self.installed({compact.EXE: b'game', 'bin/EBOOT.ja-JP.elf': b'elf', textures: b'old textures'})
+diff --git a/tools/launcher-python/test_pack_images.py b/tools/launcher-python/test_pack_images.py
+new file mode 100644
+index 0000000..52fa09b
+--- /dev/null
++++ b/tools/launcher-python/test_pack_images.py
+@@ -0,0 +1,117 @@
++import hashlib
++import json
++from pathlib import Path
++import struct
++import tempfile
++import unittest
++import zlib
++
++import portable_locale  # noqa: F401  (puts the tool folders on the path)
++from analyze_archives import unpack
++import pack_images
++import pack_registry
++from stage_gop_primary_mirrors import fsts_entries, pidx, read_payload
++
++
++def dds(fill, size=4096):
++    return b'DDS ' + bytes(124) + bytes([fill]) * size
++
++
++def digest(data):
++    return hashlib.sha256(data).hexdigest()
++
++
++def index(rows, archives):
++    """A PIDX with loose files (name, pack, offset, size, compressed size) and archives (name, pack, offset, size)."""
++    names = bytearray(b'\0')
++    def add(text):
++        at = len(names)
++        names.extend(text.encode() + b'\0')
++        return at
++    table = b''.join(struct.pack('<6I', 0, add(n), add(p), o, s, z) for n, p, o, s, z in rows)
++    entries = [struct.pack('<4I', add(n), add(p), o, s) for n, p, o, s in archives]
++    offsets = struct.pack('<I', len(entries)) + b''.join(struct.pack('<I', 4 + 4*len(entries) + 16*i) for i in range(len(entries)))
++    second = offsets + b''.join(entries)
++    at = 40 + len(table)
++    return b'PIDX' + struct.pack('<9I', 0, 0, 40, len(rows), 0, at, len(second), at + len(second), len(names)) + table + second + names
++
++
++class PackImagesTests(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.root = Path(temp.name)
++        self.old, self.other, self.new = dds(1), dds(2), dds(3)
++
++    def pack(self):
++        """data.dat: loose raw, loose compressed and one archive with a compressed picture and a neighbour."""
++        stored = zlib.compress(self.old, 1) + bytes(40)
++        inner = zlib.compress(self.old, 1) + bytes(40)
++        names = b'\0ui/a.dds\0ui/b.dds\0'
++        table = 20
++        first = table + 32 + len(names)
++        archive = (b'FSTS' + struct.pack('<4I', 2, table, table + 32, len(names)) +
++                   struct.pack('<4I', 1, first, len(self.old), len(inner)) +
++                   struct.pack('<4I', 10, first + len(inner), len(self.other), 0) + names + inner + self.other)
++        base = 4096
++        places = [base, base + len(self.old), base + len(self.old) + len(stored)]
++        rows = [('a.dds', 'data.dat', places[0], len(self.old), 0), ('a.dds', 'data.dat', places[1], len(self.old), len(stored)),
++                ('b.dds', 'data.dat', places[2] + first + len(inner), len(self.other), 0)]
++        head = index(rows, [('ui', 'data.dat', places[2], len(archive))])
++        (self.root/'pack.idx').write_bytes(head)
++        (self.root/'data.dat').write_bytes(head.ljust(base, b'\0') + self.old + stored + archive)
++
++    def test_every_copy_changes_and_the_neighbours_stay(self):
++        self.pack()
++        size = (self.root/'data.dat').stat().st_size
++        pack_images.write_images(pack_images.plan_images(self.root, {('a.dds', digest(self.old)): self.new}))
++        for name in ('pack.idx', 'data.dat'):
++            _, rows, archives = pidx(self.root/name)
++            self.assertEqual([read_payload(self.root/'data.dat', r)[0] for r in rows], [self.new, self.new, self.other])
++            blob = read_payload(self.root/'data.dat', archives[0])[0]
++            self.assertEqual([e['payload'] for e in fsts_entries(blob)], [self.new, self.other])
++        self.assertEqual((self.root/'data.dat').stat().st_size, size)
++
++    def test_unknown_changed_or_too_large_pictures_are_refused_before_writing(self):
++        self.pack()
++        before = (self.root/'data.dat').read_bytes()
++        noise = b'DDS ' + bytes(124) + b''.join(hashlib.sha256(bytes([i])).digest() for i in range(128))
++        for key, payload in (((('a.dds'), '0'*64), self.new), (('a.dds', digest(self.old)), dds(3, 4000)), (('a.dds', digest(self.old)), noise)):
++            with self.assertRaises(ValueError):
++                pack_images.plan_images(self.root, {key: payload})
++        self.assertEqual((self.root/'data.dat').read_bytes(), before)
++
++    def test_segmented_pictures_round_trip(self):
++        payload = dds(5, 150000)
++        self.assertEqual(unpack(pack_images.encode(payload, b'segs'), len(payload)), payload)
++
++    def test_picture_list_has_to_match_the_folder(self):
++        folder = self.root/'images'
++        folder.mkdir()
++        (folder/'a.dds').write_bytes(self.new)
++        row = dict(file='a.dds', name='a.dds', source_sha256=digest(self.old))
++        def write(rows):
++            (folder/'images.json').write_text(json.dumps(dict(schema=1, images=rows)))
++        write([row])
++        self.assertEqual(pack_images.read_images(folder), {('a.dds', digest(self.old)): self.new})
++        for rows in ([], [row, row], [dict(row, file='../a.dds')], [dict(row, more=1)]):
++            write(rows)
++            with self.assertRaises(ValueError):
++                pack_images.read_images(folder)
++        write([row])
++        (folder/'b.dds').write_bytes(self.new)
++        with self.assertRaises(ValueError):
++            pack_images.read_images(folder)
++
++    def test_only_packs_with_pictures_get_another_view(self):
++        doc = dict(base_locale='en-US', resources=dict(gop_overlay='gop'), source_guards=[dict(path='bin/assets/locale-base.json', sha256='1'*64)],
++                   proofs=[dict(path='gop/a.gop', sha256='2'*64), dict(path='images/a.dds', sha256='3'*64)])
++        plain = pack_registry.overlay_key(doc)
++        old = json.dumps(['portable-gop-v1', 'en-US', [['bin/assets/locale-base.json', '1'*64]], [['a.gop', '2'*64]]], separators=(',', ':'))
++        self.assertEqual(plain, digest(old.encode()))
++        doc['resources']['image_overlay'] = 'images'
++        self.assertNotEqual(pack_registry.overlay_key(doc), plain)
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/version.txt b/tools/launcher-python/version.txt
+index 9ec8136..f9a4b5f 100644
+--- a/tools/launcher-python/version.txt
++++ b/tools/launcher-python/version.txt
+@@ -1 +1 @@
+-0.3.19
++0.3.20
+diff --git a/tools/play/pack_images.py b/tools/play/pack_images.py
+new file mode 100644
+index 0000000..32ba7ae
+--- /dev/null
++++ b/tools/play/pack_images.py
+@@ -0,0 +1,152 @@
++"""Pictures of a language pack: DDS files that replace pictures of the English base, found by name and SHA-256.
++
++The folder holds the DDS files and images.json: {"schema":1,"images":[{"file","name","source_sha256"}, ...]}.
++Every copy of a picture (loose in a pack file or inside one of its archives) is replaced where it lies. A copy that was
++stored compressed is compressed again and has to fit its old room, so no archive moves or grows."""
++import hashlib
++import json
++from pathlib import Path
++import re
++import struct
++import zlib
++
++INDEX = 'images.json'
++PACKS = ('data2.dat', 'fileset0.dat', 'fileset1.dat', 'fileset2.dat')      # next to data.dat and pack.idx, which every text pack changes
++
++
++def sha(data):
++    return hashlib.sha256(data).hexdigest()
++
++
++def read_images(folder):
++    """-> {(name, SHA-256 of the English picture): new picture}"""
++    folder = Path(folder)
++    doc = json.loads((folder/INDEX).read_text(encoding='utf-8'))
++    if not isinstance(doc, dict) or set(doc) != {'schema', 'images'} or doc['schema'] != 1 or not isinstance(doc['images'], list) or not doc['images']:
++        raise ValueError('Invalid picture list')
++    images, used = {}, set()
++    for row in doc['images']:
++        if not isinstance(row, dict) or set(row) != {'file', 'name', 'source_sha256'} or not all(isinstance(v, str) for v in row.values()):
++            raise ValueError('Invalid picture entry')
++        if not all(re.fullmatch(r'[A-Za-z0-9_-]+\.dds', row[key]) for key in ('file', 'name')) or not re.fullmatch('[a-f0-9]{64}', row['source_sha256']):
++            raise ValueError('Invalid picture entry: ' + row['name'])
++        key = row['name'], row['source_sha256']
++        payload = (folder/row['file']).read_bytes()
++        if key in images or payload[:4] != b'DDS ' or len(payload) <= 128:
++            raise ValueError('Invalid picture: ' + row['file'])
++        images[key] = payload
++        used.add(row['file'])
++    if used | {INDEX} != {path.name for path in folder.iterdir()}:
++        raise ValueError('Every picture needs an entry in ' + INDEX)
++    return images
++
++
++def _smallest(data, bits):
++    def packed(strategy):
++        stream = zlib.compressobj(9, zlib.DEFLATED, bits, 9, strategy)
++        return stream.compress(data) + stream.flush()
++    return min(map(packed, (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED, zlib.Z_RLE)), key=len)
++
++
++def encode(payload, old):
++    """The payload in the form in which the old one was stored."""
++    if old[:4] != b'segs':
++        return _smallest(payload, 15)
++    parts = [payload[i:i+65536] for i in range(0, len(payload), 65536)]
++    out = bytearray(16 + 8*len(parts))
++    for i, part in enumerate(parts):
++        data = _smallest(part, -15)
++        if len(data) >= len(part):
++            raise ValueError('Picture part cannot be compressed')
++        out.extend(bytes(-len(out) % 16))
++        struct.pack_into('>HHI', out, 16 + 8*i, len(data), len(part) & 0xFFFF, len(out) + 1)
++        out.extend(data)
++    struct.pack_into('>4sHHII', out, 0, b'segs', 5, len(parts), len(payload), len(out))
++    return bytes(out)
++
++
++def plan_images(folder, images):
++    """-> {pack file: {offset: bytes}}; the folder is only read."""
++    from build_russian_pack import packfile
++    from stage_gop_primary_mirrors import bounded_range, pidx, unpack
++    folder = Path(folder)
++    index = packfile(folder, 'pack.idx')
++    names, writes, found = {name for name, _ in images}, {}, set()
++
++    def put(path, offset, data):
++        if writes.setdefault(path, {}).setdefault(offset, data) != data:
++            raise ValueError('Two pictures share one place')
++
++    def replace(path, name, start, size, compressed, fields):
++        """fields: the places of the compressed size."""
++        packed = 0 < compressed < size
++        with path.open('rb') as stream:
++            stream.seek(start)
++            old = stream.read(compressed if packed else size)
++        source = unpack(old, size) if packed else old
++        key = name, sha(source)
++        if key not in images:
++            return
++        payload = images[key]
++        if payload[:128] != source[:128] or len(payload) != len(source):
++            raise ValueError('Size or format of a picture changed: ' + name)
++        data = encode(payload, old) if packed else payload
++        if len(data) > len(old) or packed and unpack(data, size) != payload:
++            raise ValueError('Picture does not fit its place: ' + name)
++        put(path, start, data)
++        if packed:
++            for target, at in fields:
++                put(target, at, struct.pack('<I', len(data)))
++        found.add(key)
++
++    embedded = {}
++    _, rows, archives = pidx(index)
++    for row in rows:
++        if row['name'] not in names:
++            continue
++        path = packfile(folder, row['pack'])
++        if path not in embedded:
++            embedded[path] = {(r['name'], r['offset']): r['record'] for r in pidx(path)[1]}
++        replace(path, row['name'], row['offset'], row['size'], row['compressed_size'],
++                ((index, row['record'] + 20), (path, embedded[path][row['name'], row['offset']] + 20)))
++    for archive in archives:
++        path, base = packfile(folder, archive['pack']), archive['offset']
++        with path.open('rb') as stream:
++            stream.seek(base)
++            head = stream.read(20)
++            if head[:4] != b'FSTS':
++                continue
++            count, table, strings, length = struct.unpack_from('<4I', head, 4)
++            bounded_range(table, count*16, archive['size'])
++            bounded_range(strings, length, archive['size'])
++            stream.seek(base + strings)
++            text = stream.read(length)
++            if not any(name.encode() in text for name in names):
++                continue
++            stream.seek(base + table)
++            entries = stream.read(count*16)
++        for i in range(count):
++            at, offset, size, compressed = struct.unpack_from('<4I', entries, i*16)
++            name = Path(text[at:text.index(b'\0', at)].decode('utf8')).name
++            if name in names:
++                bounded_range(offset, compressed if 0 < compressed < size else size, archive['size'])
++                replace(path, name, base + offset, size, compressed, ((path, base + table + i*16 + 12),))
++    missing = sorted({name for name, _ in set(images) - found})
++    if missing:
++        raise ValueError('Unknown pictures: ' + ', '.join(missing[:5]))
++    if {path.name.lower() for path in writes} - {'data.dat', 'pack.idx', *PACKS}:
++        raise ValueError('Pictures in an unexpected pack file')
++    return writes
++
++
++def write_images(writes):
++    """The files have to be private copies."""
++    for path, places in writes.items():
++        with path.open('r+b') as stream:
++            for offset, data in sorted(places.items()):
++                stream.seek(offset)
++                stream.write(data)
++            for offset, data in places.items():
++                stream.seek(offset)
++                if stream.read(len(data)) != data:
++                    raise ValueError('Picture readback failed: ' + path.name)
+diff --git a/tools/play/pack_registry.py b/tools/play/pack_registry.py
+index 7ca47de..2a0c292 100644
+--- a/tools/play/pack_registry.py
++++ b/tools/play/pack_registry.py
+@@ -10,9 +10,9 @@ import uuid
+ import zipfile
+ 
+ BUILTIN_LOCALES = ('ja-JP', 'ko-KR', 'en-US', 'ru-RU')
+-RESOURCE_KEYS = frozenset(('elf', 'vfs', 'subtitles', 'battle_catalog', 'native_ui', 'elf_overlay', 'gop_overlay'))
++RESOURCE_KEYS = frozenset(('elf', 'vfs', 'subtitles', 'battle_catalog', 'native_ui', 'elf_overlay', 'gop_overlay', 'image_overlay'))
+ COMPLETE_TEXT_OVERLAY_KEYS = frozenset(('gop_overlay','elf_overlay','native_ui','subtitles','battle_catalog'))
+-FILE_KEYS = RESOURCE_KEYS - {'vfs', 'subtitles', 'gop_overlay'}
++FILE_KEYS = RESOURCE_KEYS - {'vfs', 'subtitles', 'gop_overlay', 'image_overlay'}
+ FORBIDDEN = {'.exe', '.dll', '.com', '.bat', '.cmd', '.ps1', '.psm1', '.py', '.pyc', '.sh', '.vbs', '.js', '.cjs', '.mjs', '.msi', '.scr', '.lnk', '.url', '.hta'}
+ MAX_FILES = 100000
+ MAX_BYTES = 32 * 1024**3
+@@ -225,6 +225,12 @@ def validate_pack(root, folder, *, verify=True):
+             raise ValueError('GOP overlay accepts only direct *.gop files, font_j24x24.abf and font_j24x24_0.dds')
+         if (resolved['gop_overlay']/'font_j24x24_0.dds').exists() and not (resolved['gop_overlay']/'font_j24x24.abf').is_file():
+             raise ValueError('A font atlas requires its matching ABF font')
++    if 'image_overlay' in resolved:
++        if 'gop_overlay' not in resolved:raise ValueError('Pictures require a GOP overlay')
++        if any(p.parent!=resolved['image_overlay'] for p in _inventory(resolved['image_overlay'])):
++            raise ValueError('Pictures must lie directly in their folder')
++        from pack_images import read_images
++        read_images(resolved['image_overlay'])
+     if not base and not {'elf', 'vfs', 'subtitles'} <= set(resolved):
+         raise ValueError('Standalone packs require ELF, VFS and subtitles')
+     if doc['status']=='complete' and not ({'elf','vfs','subtitles'} <= set(resolved) or (base=='en-US' and COMPLETE_TEXT_OVERLAY_KEYS <= set(resolved))):
+@@ -292,6 +298,9 @@ def overlay_key(doc):
+     inputs = sorted((row['path'][len(prefix):], row['sha256']) for row in doc['proofs']
+                     if row['path'].startswith(prefix))
+     identity = ['portable-gop-v1', doc['base_locale'], sorted((r['path'], r['sha256']) for r in guards), inputs]
++    if 'image_overlay' in doc['resources']:
++        prefix = doc['resources']['image_overlay'] + '/'
++        identity.append(sorted((row['path'][len(prefix):], row['sha256']) for row in doc['proofs'] if row['path'].startswith(prefix)))
+     return hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
+ 
+ 
+diff --git a/tools/play/pack_vfs.py b/tools/play/pack_vfs.py
+index ab554d5..0b9f670 100644
+--- a/tools/play/pack_vfs.py
++++ b/tools/play/pack_vfs.py
+@@ -7,23 +7,26 @@ import shutil
+ import sys
+ 
+ 
+-def _cache_files(cache):
++def _cache_files(cache,extra=()):
+     from pack_registry import safe_path
+     from build_russian_pack import packfile
+     pack=safe_path(cache,'vfs/PS3_GAME/USRDIR/DATA/PACK')
+-    paths=[packfile(pack,name) for name in ('DATA.DAT','PACK.IDX')]
++    paths=[packfile(pack,name) for name in ('DATA.DAT','PACK.IDX',*extra)]
+     paths += [safe_path(cache,'state/hdd0/game/BLJS10184_INSTALL/USRDIR/data/pack/'+name)
+-              for name in ('data.dat','pack.idx')]
++              for name in ('data.dat','pack.idx',*extra)]
+     return {safe_path(cache,path.relative_to(cache).as_posix()) for path in paths}
+ 
+ 
+ def _verify_cached(cache,key,*,retiring=False):
+     from pack_registry import safe_path,digest,matches_digest
++    from pack_images import PACKS
+     proof=json.loads(safe_path(cache,'cache.json').read_text(encoding='utf8'))
+     if proof.get('manifest_sha256')!=key or not isinstance(proof.get('files'),list):
+         raise ValueError('Materialized pack cache manifest changed')
++    extra=proof.get('image_packs',[])
++    if not isinstance(extra,list) or not set(extra)<=set(PACKS):raise ValueError('Invalid cache proof')
+     expected={prefix+name for prefix in ('vfs/ps3_game/usrdir/data/pack/',
+-              'state/hdd0/game/bljs10184_install/usrdir/data/pack/') for name in ('data.dat','pack.idx')}
++              'state/hdd0/game/bljs10184_install/usrdir/data/pack/') for name in ('data.dat','pack.idx',*extra)}
+     proved=set()
+     present=set()
+     for row in proof['files']:
+@@ -39,7 +42,7 @@ def _verify_cached(cache,key,*,retiring=False):
+         if not valid:raise ValueError('Materialized pack cache changed')
+         present.add(path)
+     if proved!=expected:raise ValueError('Materialized pack cache proofs missing')
+-    if not retiring and present!=_cache_files(cache):
++    if not retiring and present!=_cache_files(cache,extra):
+         raise ValueError('Materialized pack cache changed')
+     return present
+ 
+@@ -104,6 +107,13 @@ def materialize_pack_vfs(root,doc,folder,base_profile,overlay):
+         dest=stage/'vfs/PS3_GAME/USRDIR/DATA/PACK'
+         for name in ('DATA.DAT','PACK.IDX'):private_file(packfile(dest,name))
+         proof=patch_pack(dest,replacements,expected,font_payload=font,font_atlases=font_atlases,proof_directory=stage/'audit')
++        extra=[]
++        if 'image_overlay' in doc['resources']:
++            from pack_images import plan_images,read_images,write_images
++            writes=plan_images(dest,read_images(safe_path(folder,doc['resources']['image_overlay'])))
++            for path in writes:
++                if path.name.lower() not in ('data.dat','pack.idx'):private_file(path);extra.append(path.name.lower())
++            write_images(writes)
+         game_root=Path(base_profile['state'])/'hdd0/game'
+         def copy_state(source,destination):
+             # Original game archives are immutable; saves/settings are private.
+@@ -115,12 +125,12 @@ def materialize_pack_vfs(root,doc,folder,base_profile,overlay):
+         shutil.copytree(base_profile['state'],stage/'state',copy_function=copy_state)
+         hdd=stage/'state/hdd0/game/BLJS10184_INSTALL/USRDIR/data/pack'
+         hdd.mkdir(parents=True,exist_ok=True)
+-        for name in ('DATA.DAT','PACK.IDX'):
++        for name in ('DATA.DAT','PACK.IDX',*extra):
+             target=hdd/name.lower()
+-            if target.exists():private_file(target)
++            target.unlink(missing_ok=True)      # a link into the shared base
+             shutil.copyfile(packfile(dest,name),target)
+-        files=[dict(path=p.relative_to(stage).as_posix(),sha256=digest(p)) for p in sorted(_cache_files(stage))]
+-        (stage/'cache.json').write_text(json.dumps(dict(manifest_sha256=key,resource_readback=proof,files=files),indent=2),encoding='utf8')
++        files=[dict(path=p.relative_to(stage).as_posix(),sha256=digest(p)) for p in sorted(_cache_files(stage,extra))]
++        (stage/'cache.json').write_text(json.dumps(dict(manifest_sha256=key,resource_readback=proof,files=files,**(dict(image_packs=sorted(extra)) if extra else {})),indent=2),encoding='utf8')
+         if cache.exists():raise ValueError('Concurrent cache build detected; retry after other build')
+         stage.rename(cache)
+         return cache/'vfs',cache/'state'

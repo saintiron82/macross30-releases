@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-28T15:17:44.349238+00:00",
+  "updated_at": "2026-12-29T16:27:01.144578+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.5.9"
     },
     "launcher": {
-      "version": "0.3.19"
+      "version": "0.3.20"
     },
     "language_packs": {
       "ko-KR": {
@@ -59,6 +59,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.3.20",
+      "component": "launcher",
+      "version": "0.3.20",
+      "title": {
+        "ko": "언어 팩의 이미지 지원",
+        "en": "Language packs can bring pictures"
+      },
+      "body": {
+        "ko": "- 언어 팩으로 게임 안 이미지의 글자도 바꿀 수 있습니다. 게임 0.5.10의 프랑스어에 쓰입니다.",
+        "en": "- Language packs can now translate the pictures of the game too. French in game 0.5.10 uses this."
+      }
+    },
     {
       "id": "game-0.5.9",
       "component": "game",
