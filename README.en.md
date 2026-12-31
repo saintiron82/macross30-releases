@@ -4,13 +4,13 @@ See the installed and next game versions, and switch using game files and langua
 
 720p to 4K. Game 0.4.0 frame limits: 30 FPS, 60 FPS or Unlimited.
 
-**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.20/Macross30-launcher-0.3.20.zip)**
+**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.2/Macross30-launcher-0.4.2.zip)**
 
-Game **0.6.0** · Launcher **0.3.20** · Windows x64 test release.
+Game **0.6.0** · Launcher **0.4.2** · Windows x64 test release.
 
 ## Install and play
 
-1. Download `Macross30-launcher-0.3.20.zip` and extract it to a folder.
+1. Download `Macross30-launcher-0.4.2.zip` and extract it to a folder.
 2. Run `Macross30Launcher.exe`.
 3. Choose **English** as your play language. The launcher display language and game language are separate settings.
 4. Press **Play/Update** and approve the required downloads. The launcher installs the common program and the selected language pack.
@@ -82,3 +82,9 @@ If startup remains on a black loading screen after 0.3.9, use **Play/Update** in
 Select **Русский → Play/Update** in your existing launcher. This shortens 30 hangar/pilot/options strings. No game or launcher reinstall is required; fonts, subtitles and saves are retained. Existing English image labels and remaining Japanese values are outside this update. Rules, tooling and hashes are preserved by the `v0.3.11` tag under `release-baselines/0.3.11`.
 
 **0.4.0:** Live maximum FPS: 30/60/Unlimited, vibration and mouse controls, performance and translation updates. Game/language packs 0.4.0; launcher 0.3.9.
+
+## Optional PS3 update resources and item corrections
+
+- With game 0.6.0 or later, the launcher automatically corrects grenade and planted bomb attack values and certain blueprint labels. No PKG is required for these fixes.
+- Open **PS3 update resources** in game file management and select your local Japanese BLJS10184 1.01 PKG. Choose aircraft motion, models, portraits, sound effects or looping BGM 036, then select **Apply selection**. Changes take effect on the next launch.
+- **Restore original** removes optional resources while keeping the fixes. The launcher does not include or download the PKG.

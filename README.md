@@ -4,9 +4,9 @@
 
 720p~4K · 게임 0.4.0 최대 프레임 설정: 30 / 60 / 무제한.
 
-**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.3.20/Macross30-launcher-0.3.20.zip)**
+**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.2/Macross30-launcher-0.4.2.zip)**
 
-게임 / Game **0.6.0** · 런처 / Launcher **0.3.20**
+게임 / Game **0.6.0** · 런처 / Launcher **0.4.2**
 
 **[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/v0.6.0) · [Discord](https://discord.gg/WqaaJ6hTmY)
 
@@ -58,3 +58,9 @@ The v0.3.9 tag preserves the frozen language-loader, launcher, installer and too
 러시아어 이용자는 기존 런처에서 **Русский → 플레이/업데이트**로 적용하세요. 격납고·파일럿 정보·옵션 문구 30곳을 줄였습니다. 게임/런처 재설치는 필요하지 않으며 폰트·자막·세이브는 유지합니다. 기존 영어 이미지와 잔존 일본어 값은 이번 변경에 포함하지 않습니다. 수정 규칙·도구·해시는 `v0.3.11` 태그와 `release-baselines/0.3.11`에 보존합니다.
 
 **0.4.0:** F9 최대 프레임 30/60/무제한·진동·마우스 조작, 성능 및 번역 개선. 게임·언어팩 0.4.0 / 런처 0.3.9.
+
+## PS3 업데이트 리소스 선택과 아이템 보정
+
+- 게임 0.6.0 이상에서 수류탄과 설치 폭탄의 공격력 데이터와 일부 설계도 표기를 자동으로 보정합니다. PKG가 없어도 적용됩니다.
+- 게임 파일 관리의 **PS3 업데이트 리소스**에서 PC에 보관한 일본판 BLJS10184 1.01 PKG를 선택하세요. 기체 모션, 기체 모델, 초상화, 효과음, BGM 036 반복 재생 중 원하는 항목을 고르고 **선택 적용**을 누르면 다음 실행부터 반영됩니다.
+- **원본 복원**으로 선택한 리소스를 해제해도 기능 수정은 유지됩니다. 런처는 원본 PKG를 제공하거나 다운로드하지 않습니다.

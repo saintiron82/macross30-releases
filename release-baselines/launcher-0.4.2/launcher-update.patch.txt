@@ -1,0 +1,690 @@
+diff --git a/tools/launcher-python/app.py b/tools/launcher-python/app.py
+index e8922ee..53a839b 100644
+--- a/tools/launcher-python/app.py
++++ b/tools/launcher-python/app.py
+@@ -996,6 +996,66 @@ class Launcher(tk.Tk):
+         locked=self.worker_active or self.state['running']
+         for button in (self.iso_select,self.iso_key,self.iso_check,self.iso_clear):button.configure(state='disabled' if locked else 'normal')
+ 
++    def ps3_label(self):
++        return {'ko':'PS3 업데이트 리소스', 'ja':'PS3 更新データ', 'en':'PS3 update resources'}[self.backend.config['ui_language']]
++
++    def ps3_clicked(self):
++        import ps3_resources as resources
++        if self.worker_active or self.state['running']:return
++        root = self.backend.workspace_root
++        home = (root/'native/local-launcher' if root else Path(self.backend.config['folder'])/'.local-build')/'ps3-resources'
++        lang = self.backend.config['ui_language']
++        def tr(ko,en,ja):return {'ko':ko,'en':en,'ja':ja}[lang]
++        title = self.ps3_label()
++        try:
++            saved = resources.selection(home)
++        except (OSError,ValueError,resources.zipfile.BadZipFile,KeyError):
++            saved = dict(groups=[],source='')
++        win = tk.Toplevel(self)
++        win.title(title)
++        win.transient(self)
++        win.grab_set()
++        box = ttk.Frame(win,padding=18)
++        box.pack(fill='both',expand=True)
++        ttk.Label(box,text='BLJS10184   ·   PS3   1.01   ·   87.24 MB   ·   '+tr('게임 0.6.0부터','Game 0.6.0+','ゲーム 0.6.0 以降')).pack(anchor='w')
++        ttk.Label(box,wraplength=435,text=tr('진행 버그 수정은 PKG 없이도 적용됩니다. 리소스는 다음 실행부터 반영됩니다.',
++            'The progression fix needs no PKG. Optional resources take effect on the next launch.',
++            '進行不具合の修正にPKGは不要です。選択したデータは次回起動時に反映されます。')).pack(anchor='w',pady=8)
++        source = tk.StringVar(win,value=saved['source'])
++        row = ttk.Frame(box)
++        row.pack(fill='x',pady=6)
++        ttk.Entry(row,textvariable=source,width=46,state='readonly').pack(side='left',expand=True,fill='x')
++        def browse():
++            path = filedialog.askopenfilename(parent=win,title=title,filetypes=[('PS3 1.01','*.pkg')])
++            if path:source.set(path)
++        ttk.Button(row,text=tr('PKG 선택','Browse PKG','PKG 選択'),command=browse).pack(side='left',padx=(6,0))
++        fields = [tr('기체 모션','Aircraft motion','機体モーション'),tr('기체 모델','Aircraft models','機体モデル'),
++                  tr('알토·노라 초상화','Alto and Nora portraits','アルト・ノーラの顔画像'),
++                  tr('효과음','Sound effects','効果音'),tr('BGM 036 반복 재생','BGM 036 loop','BGM 036 ループ')]
++        choices = {k:tk.BooleanVar(win,value=k in saved['groups']) for k in resources.GROUPS}
++        summary = tk.StringVar(win)
++        def refresh():
++            total = sum(n for key,n in zip(choices,(68810233,1456656,82000,4036880,652048)) if choices[key].get())
++            if choices['model'].get() and not choices['motion'].get():total+=2629632
++            summary.set(tr('선택 용량','Selected size','選択容量')+f'  ≈ {total/1000000:.2f} MB')
++        for key,label in zip(choices,fields):
++            ttk.Checkbutton(box,text=label,variable=choices[key],command=refresh).pack(anchor='w',pady=3)
++        refresh()
++        ttk.Label(box,textvariable=summary).pack(anchor='w',pady=8)
++        def apply(clear=False):
++            groups = [] if clear else [k for k,v in choices.items() if v.get()]
++            path = source.get()
++            if groups and not Path(path).is_file():
++                messagebox.showinfo(title,tr('PC에 있는 1.01 PKG를 선택하세요.','Select your local 1.01 PKG.','PC上の1.01 PKGを選択してください。'),parent=win)
++                return
++            win.destroy()
++            def worker():
++                resources.install(home,path,groups)
++                self.on_ui(messagebox.showinfo,title,tr('적용 완료','Applied','適用しました') if groups else tr('기본 리소스로 복원했습니다.','Original resources restored.','元のデータに戻しました。'))
++            self.run(worker)
++        ttk.Button(box,text=tr('원본 복원','Restore original','元に戻す'),command=lambda:apply(True)).pack(side='left')
++        ttk.Button(box,text=tr('선택 적용','Apply selection','適用'),command=apply).pack(side='right')
++
+     def maintenance_clicked(self):
+         import save_backup
+         words = self.words()
+@@ -1014,6 +1074,8 @@ class Launcher(tk.Tk):
+             action()
+         ttk.Button(paths,text=words['changeFolder'],command=lambda:switch_to(self.folder_clicked)).pack(fill='x',pady=2)
+         ttk.Button(paths,text=words['iso'],command=lambda:switch_to(self.iso_clicked)).pack(fill='x',pady=2)
++        ttk.Button(paths,text=self.ps3_label(), command=lambda:switch_to(self.ps3_clicked),
++                   state='disabled' if self.worker_active or self.state['running'] else 'normal').pack(fill='x',pady=2)
+         if self.backend.workspace_root:
+             return win
+ 
+diff --git a/tools/launcher-python/assets/bundle-version.txt b/tools/launcher-python/assets/bundle-version.txt
+index ed63cdf..f7abe27 100644
+--- a/tools/launcher-python/assets/bundle-version.txt
++++ b/tools/launcher-python/assets/bundle-version.txt
+@@ -1 +1 @@
+-0.3.9
+\ No newline at end of file
++0.4.2
+\ No newline at end of file
+diff --git a/tools/launcher-python/backend.py b/tools/launcher-python/backend.py
+index b123e23..751a541 100644
+--- a/tools/launcher-python/backend.py
++++ b/tools/launcher-python/backend.py
+@@ -32,7 +32,7 @@ from pack_registry import matches_digest
+ BASE = 'https://github.com/saintiron82/macross30-releases/releases/latest/download/'
+ METADATA_BASE = 'https://raw.githubusercontent.com/saintiron82/macross30-releases/main/channels/stable/'
+ LOCALES = ('ko-KR', 'en-US', 'ja-JP')
+-VERSION = '0.3.20'
++VERSION = '0.4.2'
+ REPORT_ENDPOINT = 'https://macross30-log-relay.saintiron82.workers.dev'
+ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+ EXTERNAL_PROCESS_LOCK = threading.Lock()
+@@ -351,10 +351,17 @@ class Backend:
+         with tempfile.TemporaryDirectory(prefix='macross-request-') as work:
+             path = Path(work) / 'request.json'
+             path.write_text(json.dumps(request), encoding='utf-8')
+-            process = external_popen([str(self.bridge_path), str(path)], stdout=subprocess.PIPE,
+-                                     stderr=subprocess.PIPE, encoding='utf-8-sig', errors='replace',
+-                                     creationflags=NO_WINDOW)
+-            stdout, stderr = process.communicate()
++            env = dict(os.environ)
++            with ExitStack() as resources:
++                if operation in ('launch','launch-compact'):
++                    from ps3_resources import installed_view
++                    session = installed_view(Path(request['root']),locale,env)
++                    if session:
++                        resources.enter_context(session)
++                process = external_popen([str(self.bridge_path), str(path)], stdout=subprocess.PIPE,
++                                         stderr=subprocess.PIPE, encoding='utf-8-sig', errors='replace',
++                                         creationflags=NO_WINDOW, env=env)
++                stdout, stderr = process.communicate()
+             result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+             try:
+                 value = json.loads(result.stdout.strip().splitlines()[-1])
+diff --git a/tools/launcher-python/build.ps1 b/tools/launcher-python/build.ps1
+index e6516e5..3250d20 100644
+--- a/tools/launcher-python/build.ps1
++++ b/tools/launcher-python/build.ps1
+@@ -1,4 +1,4 @@
+-param([string]$Output=(Join-Path $PSScriptRoot '../../build/releases/launcher-0.3.13/local'),[string]$HeroPath=(Join-Path $PSScriptRoot 'artwork/interstellar-v1.png'),[string]$ManifestPath=(Join-Path $PSScriptRoot 'assets/preview-manifest.json'),[string]$StatusPath=(Join-Path $PSScriptRoot '../dist/content/STATUS.json'))
++param([string]$Output=(Join-Path $PSScriptRoot '../../build/releases/launcher-0.4.2/local'),[string]$HeroPath=(Join-Path $PSScriptRoot 'artwork/interstellar-v1.png'),[string]$ManifestPath=(Join-Path $PSScriptRoot 'assets/preview-manifest.json'),[string]$StatusPath=(Join-Path $PSScriptRoot '../dist/content/STATUS.json'))
+ $ErrorActionPreference='Stop'
+ $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+ $python=Join-Path $repo '.tools/launcher-python-venv/Scripts/python.exe'
+@@ -17,7 +17,7 @@ $version=(Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim()
+ if($LASTEXITCODE -ne 0){throw 'ISO tool build failed'}
+ $isoTools=Join-Path $repo '.tools/iso-tools'
+ & (Join-Path $PSScriptRoot 'build-bridge.ps1')
+-& $python -m PyInstaller --noconfirm --clean --onefile --windowed --name Macross30Launcher --distpath $Output --workpath (Join-Path $PSScriptRoot 'build') --specpath $PSScriptRoot --paths (Join-Path $repo 'tools/release') --paths (Join-Path $repo 'tools/play') --paths (Join-Path $repo 'tools/localization') --paths (Join-Path $repo 'tools/analysis') --paths (Join-Path $repo 'tools/local_build') --add-data ((Join-Path $assets 'recovery-053-en.json')+';assets') --add-data ((Join-Path $assets 'ja-JP.tsv')+';assets') --add-data ((Join-Path $repo 'tools/dist/template/tools/DistInstaller.cs')+';assets') --collect-submodules truststore --copy-metadata truststore --exclude-module original_elf --add-data ($isoTools+';iso-tools') --additional-hooks-dir (Join-Path $PSScriptRoot 'hooks') --add-data ((Join-Path $assets 'bundle-version.txt')+';assets') --add-data ((Join-Path $assets 'hero.jpg')+';assets') --add-data ((Join-Path $assets 'preview-manifest.json')+';assets') --add-data ((Join-Path $assets 'preview-status.json')+';assets') --add-data ((Join-Path $assets 'patch-notes.json')+';assets') --add-data ((Join-Path $repo 'tools/local_build/prebuilt_finalize.py')+';assets') --add-binary ((Join-Path $PSScriptRoot 'bridge.exe')+';.') --exclude-module numpy --exclude-module matplotlib --exclude-module PySide6 --exclude-module PyQt6 --exclude-module PIL.ImageCms --exclude-module PIL._imagingcms --exclude-module PIL._avif --exclude-module PIL._webp (Join-Path $PSScriptRoot 'app.py')
++& $python -m PyInstaller --noconfirm --clean --onefile --windowed --name Macross30Launcher --distpath $Output --workpath (Join-Path $PSScriptRoot 'build') --specpath $PSScriptRoot --paths (Join-Path $repo 'vendor/ps3recomp-master/tools') --paths (Join-Path $repo 'tools/release') --paths (Join-Path $repo 'tools/play') --paths (Join-Path $repo 'tools/localization') --paths (Join-Path $repo 'tools/analysis') --paths (Join-Path $repo 'tools/local_build') --add-data ((Join-Path $assets 'recovery-053-en.json')+';assets') --add-data ((Join-Path $assets 'ja-JP.tsv')+';assets') --add-data ((Join-Path $repo 'tools/dist/template/tools/DistInstaller.cs')+';assets') --collect-submodules truststore --copy-metadata truststore --exclude-module original_elf --add-data ($isoTools+';iso-tools') --additional-hooks-dir (Join-Path $PSScriptRoot 'hooks') --add-data ((Join-Path $assets 'bundle-version.txt')+';assets') --add-data ((Join-Path $assets 'hero.jpg')+';assets') --add-data ((Join-Path $assets 'preview-manifest.json')+';assets') --add-data ((Join-Path $assets 'preview-status.json')+';assets') --add-data ((Join-Path $assets 'patch-notes.json')+';assets') --add-data ((Join-Path $repo 'tools/local_build/prebuilt_finalize.py')+';assets') --add-binary ((Join-Path $PSScriptRoot 'bridge.exe')+';.') --exclude-module numpy --exclude-module matplotlib --exclude-module PySide6 --exclude-module PyQt6 --exclude-module PIL.ImageCms --exclude-module PIL._imagingcms --exclude-module PIL._avif --exclude-module PIL._webp (Join-Path $PSScriptRoot 'app.py')
+ if($LASTEXITCODE -ne 0){throw 'Native Python launcher build failed'}
+ $version=(Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim()
+ $exe=Join-Path $Output 'Macross30Launcher.exe'
+diff --git a/tools/launcher-python/check_ps3_selection_local.py b/tools/launcher-python/check_ps3_selection_local.py
+new file mode 100644
+index 0000000..76631f9
+--- /dev/null
++++ b/tools/launcher-python/check_ps3_selection_local.py
+@@ -0,0 +1,72 @@
++"""Run with the local Macross data checkout as the only argument."""
++from pathlib import Path
++import sys,tempfile,json,hashlib,zipfile
++base=Path(sys.argv[1]).resolve()
++(base/'build/tests/official-update-audit').mkdir(exist_ok=True,parents=True)
++sys.path.insert(0,str(Path(__file__).resolve().parent))
++import ps3_resources as m
++source=base/'build/downloads/BLJS10184/1.pkg'
++disc=base/'final/korean/game-ko-full'
++game=base/'final/korean/state-ko-full/hdd0/game'
++folder=disc/'PS3_GAME/USRDIR/data/pack'
++index=lambda path:{(k,n):(pack,o,l,z) for k,n,a,pack,o,l,z in m.records((path/'pack.idx').read_bytes())}
++original=index(folder)
++def data(where,row):
++    pack,o,l,z=row
++    with (where/Path(pack).name).open('rb') as f:
++        f.seek(o)
++        return f.read(z or l)
++def parts(b):
++    a,o,l,z=m.motion_record(b)
++    return b[o:o+(z or l)], b'gb29b_00.dds' in b and b'mb29b_00.dds' not in b
++key=('nested','gb_29b')
++old=parts(data(folder,original[key]))
++def check_balance(view):
++    files=list(view.glob('*/pack.idx'))
++    assert len(files)==2
++    for file in files:
++        table=data(file.parent,index(file.parent)['primary','gop_item.gop'])
++        for start in (0x17e5c,0x181bc):
++            assert [int.from_bytes(table[i:i+4],'big') for i in range(start,start+360,72)]==[1500,3000,4500,6000,7500]
++        assert b'VF-19E' in table
++results={}
++with tempfile.TemporaryDirectory(dir=base/'build/tests/official-update-audit') as tmp:
++    home=Path(tmp)
++    with m.prepare(home,[disc],[game],{}) as view:
++        check_balance(Path(view))
++    for groups in [m.GROUPS,*[(n,) for n in m.GROUPS]]:
++        m.install(home,source,groups)
++        env={}
++        with m.prepare(home,[disc],[game],env) as view:
++            files=sorted(Path(view).glob('*/pack.idx'))
++            assert bool(list(Path(view).glob('*/bgm036.at3')))==('music' in groups)
++            assert len(files)==2
++            check_balance(Path(view))
++            for file in files:
++                curr=index(file.parent)
++                assert (('primary','pf_al2_l.dds') in curr)==('portrait' in groups)
++                assert (curr['nested','init_se']!=original['nested','init_se'])==('effects' in groups)
++                assert (curr['nested','mb_ng4']!=original['nested','mb_ng4'])==('model' in groups)
++                assert (curr['nested','mb_29f']!=original['nested','mb_29f'])==('motion' in groups)
++                if set(groups)&{'model','motion'}:
++                    result=parts(data(file.parent,curr[key]))
++                    assert (result[0]!=old[0])==('motion' in groups)
++                    assert result[1]==('model' in groups)
++                with zipfile.ZipFile(home/m.TARGET) as z:
++                    for n in z.namelist():
++                        if n in ('selection.json','primary/bgm036.at3','nested/gb_29b'):continue
++                        assert data(file.parent,curr[tuple(n.split('/'))])==z.read(n)[8:],n
++            results[','.join(groups)] = (home/m.TARGET).stat().st_size
++    prior=(home/m.TARGET).read_bytes()
++    for path in [source.with_name('2.pkg'),home/'invalid.pkg']:
++        if path.name=='invalid.pkg':
++            with path.open('wb') as f:f.truncate(87236576)
++        try:m.install(home,path,m.GROUPS)
++        except ValueError:pass
++        else:raise AssertionError(path)
++        assert prior==(home/m.TARGET).read_bytes()
++    m.install(home,'',[])
++    with m.prepare(home,[disc],[game],{}) as view:
++        check_balance(Path(view))
++assert index(folder)==original
++print(results)
+diff --git a/tools/launcher-python/ps3_resources.py b/tools/launcher-python/ps3_resources.py
+new file mode 100644
+index 0000000..e11534c
+--- /dev/null
++++ b/tools/launcher-python/ps3_resources.py
+@@ -0,0 +1,341 @@
++"""Optional user-owned BLJS10184 1.01 resources. No network or executable imports."""
++from contextlib import nullcontext
++import hashlib
++import io
++import json
++import os
++from pathlib import Path
++import struct
++import sys
++import tempfile
++import zipfile
++
++SHA256 = '1dca9daa25eb245a8ac258a7a925fc2b62695f6704719f73cd7016d479e16a54'
++GROUPS = ('motion','model','portrait','effects','music')
++TARGET = 'BLJS10184-101.zip'
++
++
++def records(idx):
++    if idx[:4] != b'PIDX':
++        raise ValueError('Invalid PACK.IDX')
++    _,_,start,count,_,secondary,_,strings,length = struct.unpack_from('<9I',idx,4)
++    if strings+length != len(idx) or count > 100000 or secondary != start+count*24:
++        raise ValueError('Unsupported PACK.IDX layout')
++    def text(offset):
++        return idx[strings+offset:idx.index(0,strings+offset)].decode()
++    for i in range(count):
++        at = start+i*24
++        folder,name,pack,off,size,z = struct.unpack_from('<6I',idx,at)
++        if not folder:
++            yield 'primary',text(name),at+8,text(pack),off,size,z
++    for i in range(struct.unpack_from('<I',idx,secondary)[0]):
++        at = secondary+struct.unpack_from('<I',idx,secondary+4+i*4)[0]
++        name,pack,off,size = struct.unpack_from('<4I',idx,at)
++        yield 'nested',text(name),at+4,text(pack),off,size,0
++
++
++def package_entries(source):
++    if source.stat().st_size != 87236576:
++        raise ValueError('BLJS10184 v1.01 PKG · 87,236,576 bytes')
++    raw = source.read_bytes()
++    if hashlib.sha256(raw).hexdigest() != SHA256:
++        raise ValueError('BLJS10184 v1.01 PKG · SHA-256 mismatch')
++    if getattr(sys,'frozen',False):
++        import pkg_extract
++    else:
++        tools = str(Path(__file__).resolve().parents[2]/'vendor/ps3recomp-master/tools')
++        sys.path.insert(0,tools)
++        try:
++            import pkg_extract
++        finally:
++            sys.path.remove(tools)
++    files = {}
++    pkg_extract.extract_stream(io.BytesIO(raw), select=lambda name,reader: files.update({name:reader}))
++    return {Path(k).name:v for k,v in files.items() if k.startswith('USRDIR/data/pack/')}
++
++
++def category(name):
++    if name.endswith('.dds'): return 'portrait'
++    if name == 'bgm036.at3': return 'music'
++    if name == 'init_se': return 'effects'
++    if name in ('mb_ng4','mb_ng4.mdl'): return 'model'
++    return 'motion'
++
++
++def install(home, source, groups):
++    home = Path(home)
++    groups = set(groups)
++    if not groups:
++        (home/TARGET).unlink(missing_ok=True)
++        return
++    if groups - set(GROUPS):
++        raise ValueError('Invalid resource selection')
++    files = package_entries(Path(source))
++    idx = files['pack_patch.idx']()
++    home.mkdir(parents=True,exist_ok=True)
++    with tempfile.TemporaryDirectory(dir=home) as work:
++        candidate = Path(work)/TARGET
++        with zipfile.ZipFile(candidate,'w') as out:
++            out.writestr('selection.json',json.dumps(dict(groups=sorted(groups),source=str(source))))
++            for kind,name,at,pack,off,size,z in records(idx):
++                if category(name) not in groups and not (name=='gb_29b' and 'model' in groups):
++                    continue
++                blob = files[Path(pack).name](off,z or size)
++                out.writestr(kind+'/'+name,struct.pack('<II',size,z)+blob)
++        with zipfile.ZipFile(candidate) as archive:
++            if archive.testzip(): raise ValueError('Resource verification failed')
++        os.replace(candidate,home/TARGET)
++
++
++def selection(home):
++    path = home/TARGET
++    if not path.exists(): return dict(groups=[],source='')
++    with zipfile.ZipFile(path) as z:
++        return json.loads(z.read('selection.json'))
++
++
++def motion_record(data):
++    if data[:4]!=b'FSTS': raise ValueError('Invalid hangar archive')
++    count,table,strings = struct.unpack_from('<3I',data,4)
++    for i in range(count):
++        at = table+i*16
++        n,o,s,z = struct.unpack_from('<4I',data,at)
++        if data[strings+n:data.index(0,strings+n)].endswith(b'/mb290_62.anm'):
++            return at,o,s,z
++    raise ValueError('Missing YF-29 motion')
++
++
++def hangar(base,patch,groups):
++    # The 29b hangar is the only mixed bundle. Keep the unselected component.
++    if {'model','motion'} <= groups: return patch
++    dest,src = (patch,base) if 'model' in groups else (base,patch)
++    at = motion_record(dest)[0]
++    _,off,size,z = motion_record(src)
++    buf = bytearray(dest)
++    buf.extend(bytes(-len(buf)%16))
++    struct.pack_into('<3I',buf,at+4,len(buf),size,z)
++    buf.extend(src[off:off+(z or size)])
++    return buf
++
++
++def add_faces(idx, faces):
++    if not faces: return idx
++    _,_,start,count,_,secondary,_,strings,length = struct.unpack_from('<9I',idx,4)
++    for i in range(count):
++        at = start+i*24
++        flag,n,num,first = struct.unpack_from('<4I',idx,at)
++        if flag and idx[strings+n:strings+n+7] == b'face_l\0':
++            break
++    else: raise ValueError('Missing face_l')
++    names = bytearray(idx[strings:])
++    items = [idx[start+24*j:start+24*(j+1)] for j in range(first,first+num)]
++    for name,meta in faces.items():
++        items.append(struct.pack('<6I',0,len(names),*meta))
++        names.extend(name.encode()+b'\0')
++    items.sort(key=lambda row:names[struct.unpack_from('<I',row,4)[0]:].split(b'\0',1)[0])
++    for j in range(count):
++        pos = start+24*j
++        folder,_,_,offset = struct.unpack_from('<4I',idx,pos)
++        if folder and offset>=first+num:
++            struct.pack_into('<I',idx,pos+12,offset+len(faces))
++    struct.pack_into('<I',idx,at+8,len(items))
++    delta = 24*len(faces)
++    for pos,value in [(16,count+len(faces)),(24,secondary+delta),(32,strings+delta),(36,len(names))]:
++        struct.pack_into('<I',idx,pos,value)
++    return idx[:start+24*first]+b''.join(items)+idx[start+24*(first+num):strings]+names
++
++
++def item_balance(folder, record):
++    """BLJS10184 item table. Keep the user's language and all other rows intact."""
++    import re
++    import zlib
++    _, pack, offset, length, compressed = record
++    if not 1312 <= length <= 1024 * 1024 or not 0 <= compressed <= 1024 * 1024:
++        return None
++    with (folder/Path(pack).name).open('rb') as stream:
++        stream.seek(offset)
++        raw = stream.read(compressed or length)
++    if compressed:
++        if len(raw) < 16 or raw[:6] != b'segs\0\x05' or len(raw) != compressed:
++            return None
++        count, size, total = struct.unpack_from('>HII',raw,6)
++        if (size,total) != (length,compressed) or not 1 <= count <= 16 or 16+8*count > compressed:
++            return None
++        data = bytearray()
++        for i in range(count):
++            stored, plain, start = struct.unpack_from('>HHI',raw,16+8*i)
++            at = start & ~1
++            block = raw[at:at+(stored or 65536)]
++            if start & 1:
++                try:
++                    decoder = zlib.decompressobj(-15)
++                    block = decoder.decompress(block,65537)
++                except zlib.error:
++                    return None
++                if not decoder.eof:
++                    return None
++            if len(block) != (plain or 65536):
++                return None
++            data.extend(block)
++    else:
++        data = bytearray(raw)
++    # The string payload varies by language. Walk section headers, never
++    # search localized content for a tag or use the Japanese file size.
++    if len(data) != length or data[:8] != b'ENDIBIGE':
++        return None
++    section = 16
++    while section + 16 <= length and data[section:section+8] != b'GENESTRT':
++        section += 16 + struct.unpack_from('>I', data, section+8)[0]
++    base = section + 16
++    if base + 16 > length:
++        return None
++    size = struct.unpack_from('>I', data, section+8)[0]
++    end = base + size
++    count, table, values, limit = struct.unpack_from('>4I', data, base)
++    if ((count,table,values) != (2295,16,9200) or limit != size or values >= size
++            or end + 32 > length or data[end:end+8] != b'GOP GDAT'):
++        return None
++    payload = struct.unpack_from('>I', data, end+8)[0]
++    if (payload < 0x1960 + 5*72 - 16 or end+16+payload > length
++            or struct.unpack_from('>I', data, end+16)[0] != 72):
++        return None
++    offsets = struct.unpack_from('>2295I',data,base+table)
++    start = base+values
++    strings = []
++    for offset, stop in zip(offsets, offsets[1:] + (size-values,)):
++        if not offset < stop <= size-values:
++            return None
++        zero = data.find(0, start+offset, start+stop)
++        if zero < 0:
++            return None
++        strings.append(bytes(data[start+offset:zero]))
++    for slot, key in [(1832,b'R_ItemU_195_2'), (1834,b'R_ItemU_195_3')]:
++        if strings[slot-1]!=key:
++            return None
++        strings[slot]=strings[slot].replace(b'VF-19A',b'VF-19E')
++    for first, prefix in [(end+0x1600,'R_ItemG_GRENADE'), (end+0x1960,'R_ItemA_LOCBOM')]:
++        for j, old in enumerate((500,1000,2000,3000,4000)):
++            pos = first+72*j
++            key, _, desc, power = struct.unpack_from('>3I16xI',data,pos)
++            new = 1500*(j+1)
++            if key>=count or desc!=key+2 or desc>=count or strings[key]!=(prefix+str(j+1)).encode():
++                return None
++            if power not in (old,new):
++                return None  # respect custom values
++            struct.pack_into('>I',data,pos+28,new)
++            strings[desc]=re.sub(rb'(?<![0-9])'+str(old).encode()+rb'(?![0-9])',str(new).encode(),strings[desc])
++    blob = b'\0'.join(strings)+b'\0'
++    # A full translation (e.g. Spanish) may need another aligned block.
++    # Keep the following sections intact and update both section sizes.
++    extra = (max(0, len(blob)-(end-start)) + 15) & ~15
++    if extra:
++        struct.pack_into('>I',data,section+8,size+extra)
++        struct.pack_into('>I',data,base+12,size+extra)
++    data[start:end]=blob.ljust(end-start+extra,b'\0')
++    cursor=0
++    for i,s in enumerate(strings):
++        struct.pack_into('>I',data,base+table+4*i,cursor)
++        cursor+=len(s)+1
++    return data
++
++
++def build_view(folder, dest, archive, groups):
++    idx = bytearray((folder/'pack.idx').read_bytes())
++    strings = struct.unpack_from('<I',idx,32)[0]
++    init = idx.index(b'data/pack/init.dat\0',strings)-strings
++    payload = bytearray((folder/'init.dat').read_bytes())
++    targets = {(k,n):(at,pack,off,size,z) for k,n,at,pack,off,size,z in records(idx)}
++    faces = {}
++    item = targets.get(('primary','gop_item.gop'))
++    if item:
++        data = item_balance(folder,item)
++        if data is not None:
++            payload.extend(bytes(-len(payload)%2048))
++            struct.pack_into('<4I',idx,item[0],init,len(payload),len(data),0)
++            payload.extend(data)
++    for key in (archive.namelist() if archive else ()):
++        if key in ('selection.json','primary/bgm036.at3'):continue
++        kind,name = key.split('/')
++        raw = archive.read(key)
++        size,z = struct.unpack_from('<II',raw)
++        blob = raw[8:]
++        if len(blob)!=(z or size):raise ValueError('Invalid resource length')
++        target = targets.get((kind,name))
++        if name=='gb_29b' and not {'motion','model'} <= groups:
++            _,pack,off,length,_ = target
++            with (folder/Path(pack).name).open('rb') as stream:
++                stream.seek(off)
++                blob = hangar(stream.read(length),blob,groups)
++            size = len(blob)
++        payload.extend(bytes(-len(payload)%2048))
++        meta = (init,len(payload),size,z)
++        if target:
++            if kind=='primary':struct.pack_into('<4I',idx,target[0],*meta)
++            else:struct.pack_into('<3I',idx,target[0],*meta[:3])
++        elif name in ('pf_al2_l.dds','ph_nor_l.dds'):
++            faces[name] = meta
++        else:raise ValueError('Missing base resource: '+name)
++        payload.extend(blob)
++    idx = add_faces(idx,faces)
++    list(records(idx))
++    dest.mkdir()
++    (dest/'init.dat').write_bytes(payload)
++    (dest/'pack.idx').write_bytes(idx)
++
++def prepare(home, discs, games, env):
++    """Caller keeps the returned directory alive until the game exits."""
++    home.mkdir(parents=True,exist_ok=True)
++    temporary = tempfile.TemporaryDirectory(prefix='session-',dir=home)
++    view = Path(temporary.name)
++    paths = []
++    def slot(path):
++        if len(paths)>=32: raise ValueError('Too many game views')
++        dest = view/str(len(paths))
++        paths.append(path.absolute().as_posix())
++        return dest
++    try:
++        with (zipfile.ZipFile(home/TARGET) if (home/TARGET).exists() else nullcontext()) as archive:
++            groups = set(json.loads(archive.read('selection.json'))['groups']) if archive else set()
++            bases = [d/'PS3_GAME/USRDIR/data' for d in discs if d.is_dir()]
++            if not bases:raise ValueError('No installed disc data')
++            if 'music' in groups:
++                for base in bases:
++                    dest = slot(base/'sound/bgm')
++                    dest.mkdir()
++                    (dest/'bgm036.at3').write_bytes(archive.read('primary/bgm036.at3')[8:])
++            bases += [g/'BLJS10184_INSTALL/USRDIR/data' for g in games]
++            for base in bases:
++                folder = base/'pack'
++                if (folder/'pack.idx').is_file():
++                    build_view(folder,slot(folder),archive,groups)
++            if not any(view.glob('*/pack.idx')):raise ValueError('Missing game PACK.IDX')
++        env['M30_RESOURCE_VIEW'] = view.absolute().as_posix()
++        for i,path in enumerate(paths):env['M30_RESOURCE_SOURCE_'+str(i)] = path
++        return temporary
++    except Exception:
++        temporary.cleanup()
++        raise
++
++
++def installed_view(root, locale, env):
++    home = root/'.local-build/ps3-resources'
++    import mmap
++    exe = root/'bin/Macross30Recompiled.exe'
++    if not exe.is_file() or not exe.stat().st_size:return None
++    with exe.open('rb') as handle, mmap.mmap(handle.fileno(),0,access=mmap.ACCESS_READ) as binary:
++        if binary.find(b'M30_RESOURCE_VIEW') < 0:return None
++    discs = [root/'data/disc']
++    games = [root/'data/hdd0/game']
++    for code in {locale,'en-US'}:
++        if not code.isascii() or not code.replace('-','').isalnum():continue
++        base = root/'data/languages'/code/'data'
++        discs.append(base/'disc')
++        games.append(base/'hdd0/game')
++    profile = root/'.local-build/active-locale.json'
++    if profile.is_file():
++        doc = json.loads(profile.read_bytes())
++        for key,paths in [('vfs',discs),('hdd0_game',games)]:
++            if doc.get(key):
++                path = (root/doc[key]).resolve()
++                if path.is_relative_to(root.resolve()) and path not in paths:paths.append(path)
++    return prepare(home,discs,games,env)
+diff --git a/tools/launcher-python/requirements-build.txt b/tools/launcher-python/requirements-build.txt
+index 2a1d457..01481a5 100644
+--- a/tools/launcher-python/requirements-build.txt
++++ b/tools/launcher-python/requirements-build.txt
+@@ -1,3 +1,4 @@
+ pyinstaller==6.22.3
+ pillow==13.0.0
+ truststore==0.10.5
++pycryptodome==3.23.0
+diff --git a/tools/launcher-python/test_ps3_resources.py b/tools/launcher-python/test_ps3_resources.py
+new file mode 100644
+index 0000000..9659861
+--- /dev/null
++++ b/tools/launcher-python/test_ps3_resources.py
+@@ -0,0 +1,64 @@
++"""Synthetic BLJS10184 rows. No game files required."""
++import struct
++import tempfile
++import unittest
++from pathlib import Path
++
++from ps3_resources import item_balance
++
++
++def fixture(padding=0):
++    strings = [b''] * 2295
++    rows = bytearray(0x1b00)
++    struct.pack_into('>8sII', rows, 0, b'GOP GDAT', len(rows)-16, 0)
++    struct.pack_into('>I', rows, 16, 72)
++    for first, field, prefix in [(0x1600, 93, 'R_ItemG_GRENADE'), (0x1960, 129, 'R_ItemA_LOCBOM')]:
++        for i, old in enumerate((500, 1000, 2000, 3000, 4000)):
++            k = field + 3*i
++            strings[k] = (prefix + str(i+1)).encode()
++            strings[k+2] = ('power %d' % old).encode()
++            struct.pack_into('>3I16xI', rows, first+72*i, k, k+1, k+2, old)
++    strings[1831:1835] = [b'R_ItemU_195_2', b'VF-19A II', b'R_ItemU_195_3', b'VF-19A III']
++    strings[1] = b'x' * (-(9200 + sum(len(x)+1 for x in strings)) % 16)
++    table = bytearray(9200)
++    for i, value in enumerate(strings):
++        struct.pack_into('>I', table, 16+4*i, len(table)-9200)
++        table.extend(value + b'\0')
++    table.extend(bytes(padding))
++    struct.pack_into('>4I', table, 0, len(strings), 16, 9200, len(table))
++    return bytearray(struct.pack('>8s8x8sI4x', b'ENDIBIGE', b'GENESTRT', len(table))) + table + rows
++
++
++class BalanceTest(unittest.TestCase):
++    def apply(self, data):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp)/'data.dat'
++            path.write_bytes(data)
++            result = item_balance(path.parent, (0, path.name, 0, len(data), 0))
++            self.assertEqual(path.read_bytes(), data)
++            return result
++
++    def test_localized_capacity_and_repeat(self):
++        for padding in (0, 16, 512):
++            original = fixture(padding)
++            out = self.apply(original)
++            self.assertEqual(len(out)-len(original), 0 if padding else 16)
++            self.assertEqual(self.apply(out), out)
++            self.assertEqual(out.count(b'VF-19E'), 2)
++            start = out.index(b'GOP GDAT')
++            for i in range(5):
++                power = 1500*(i+1)
++                self.assertEqual(out.count(('power %d' % power).encode()), 2)
++                for first in (0x1600, 0x1960):
++                    self.assertEqual(struct.unpack_from('>I', out, start+first+72*i+28)[0], power)
++
++    def test_skip_invalid_or_custom(self):
++        for pos in (24, 48, 52, -0x1b00+0x1600+28):
++            data = fixture()
++            struct.pack_into('>I', data, pos, 0xffffffff)
++            self.assertIsNone(self.apply(data))
++        self.assertIsNone(self.apply(fixture()[:-10]))
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/version.txt b/tools/launcher-python/version.txt
+index f9a4b5f..2b7c5ae 100644
+--- a/tools/launcher-python/version.txt
++++ b/tools/launcher-python/version.txt
+@@ -1 +1 @@
+-0.3.20
++0.4.2
+diff --git a/vendor/ps3recomp-master/tools/pkg_extract.py b/vendor/ps3recomp-master/tools/pkg_extract.py
+index 84cf987..4b4fcd1 100644
+--- a/vendor/ps3recomp-master/tools/pkg_extract.py
++++ b/vendor/ps3recomp-master/tools/pkg_extract.py
+@@ -139,7 +139,12 @@ def main():
+     if "--only" in sys.argv:
+         only = sys.argv[sys.argv.index("--only") + 1]
+ 
+-    f = open(inp, "rb")
++    with open(inp, "rb") as f:
++        extract_stream(f, outd, only)
++
++
++def extract_stream(f, outd=None, only=None, *, select=None):
++    """A selector receives the entry name and a bounded, lazy range reader."""
+     hdr = f.read(0xA0)
+     assert hdr[:4] == b"\x7fPKG", "not a PKG"
+     rev = struct.unpack(">H", hdr[4:6])[0]
+@@ -197,6 +202,17 @@ def main():
+             used = cand
+             break
+     assert used, "could not decrypt file table with either keystream"
++    if select is not None:
++        for nm, fo, fs, k in names:
++            def read(offset=0, length=None, base=fo, size=fs, kind=k):
++                if length is None:
++                    length = size - offset
++                if min(offset, length) < 0 or offset + length > size:
++                    raise ValueError("Outside PKG entry")
++                return decrypt_range(kind, base + offset, length)
++            if fs:
++                select(nm, read)
++        return
+     print(f"rev=0x{rev:04X} keystream={used} items={item_count}"
+           f"{'  (pycryptodome)' if _HAVE_PYCRYPTO else '  (pure-python AES)'}")
+ 

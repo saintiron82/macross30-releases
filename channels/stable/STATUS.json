@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-31T18:05:55.208758+00:00",
+  "updated_at": "2026-12-31T18:15:59.309822+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.6.0"
     },
     "launcher": {
-      "version": "0.3.20"
+      "version": "0.4.2"
     },
     "language_packs": {
       "ko-KR": {
@@ -59,6 +59,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.4.2",
+      "component": "launcher",
+      "version": "0.4.2",
+      "title": {
+        "ko": "PS3 업데이트 리소스 선택과 아이템 보정",
+        "en": "Optional PS3 update resources and item corrections"
+      },
+      "body": {
+        "ko": "- 게임 0.6.0 이상에서 수류탄과 설치 폭탄의 공격력 데이터와 일부 설계도 표기를 자동으로 보정합니다. PKG가 없어도 적용됩니다.\n- 게임 파일 관리의 **PS3 업데이트 리소스**에서 PC에 보관한 일본판 BLJS10184 1.01 PKG를 선택하세요. 기체 모션, 기체 모델, 초상화, 효과음, BGM 036 반복 재생 중 원하는 항목을 고르고 **선택 적용**을 누르면 다음 실행부터 반영됩니다.\n- **원본 복원**으로 선택한 리소스를 해제해도 기능 수정은 유지됩니다. 런처는 원본 PKG를 제공하거나 다운로드하지 않습니다.",
+        "en": "- With game 0.6.0 or later, the launcher automatically corrects grenade and planted bomb attack values and certain blueprint labels. No PKG is required for these fixes.\n- Open **PS3 update resources** in game file management and select your local Japanese BLJS10184 1.01 PKG. Choose aircraft motion, models, portraits, sound effects or looping BGM 036, then select **Apply selection**. Changes take effect on the next launch.\n- **Restore original** removes optional resources while keeping the fixes. The launcher does not include or download the PKG."
+      }
+    },
     {
       "id": "game-0.6.0",
       "component": "game",
