@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-29T16:27:41.042686+00:00",
+  "updated_at": "2026-12-31T06:39:47.204079+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.5.10"
+      "version": "0.5.11"
     },
     "launcher": {
       "version": "0.3.20"
@@ -25,19 +25,19 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.5.10",
+        "version": "0.5.11",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.5.10",
+        "version": "0.5.11",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.5.10",
+        "version": "0.5.11",
         "text_revision": "corrections-1980"
       },
       "fr-FR": {
-        "version": "0.5.10",
+        "version": "0.5.11",
         "text_revision": "v2"
       }
     }
@@ -59,6 +59,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.5.11",
+      "component": "game",
+      "version": "0.5.11",
+      "title": {
+        "ko": "60 FPS 이상의 공격·기체 속도와 시작 중 멈춤 수정",
+        "en": "Fixed attack and craft speed at 60 FPS and above, and a freeze at startup"
+      },
+      "body": {
+        "ko": "- 60 FPS 이상에서 총알, 미사일, 적의 공격이 더 빨라지던 문제를 고쳤습니다.\n- 60 FPS 이상에서 전투기는 더 빠르게, 배트로이드 걸음은 더 느리게 움직이던 문제를 고쳤습니다.\n- FPS 제한을 풀었을 때 드물게 시작하다 멈추던 문제를 고쳤습니다.",
+        "en": "- Fixed bullets, missiles and enemy attacks running too fast at 60 FPS and above.\n- Fixed fighters flying too fast and Battroids walking too slowly at 60 FPS and above.\n- Fixed a rare freeze at startup with the FPS limit off."
+      }
+    },
     {
       "id": "game-0.5.10",
       "component": "game",

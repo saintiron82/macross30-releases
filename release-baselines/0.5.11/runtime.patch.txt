@@ -1,0 +1,642 @@
+diff --git a/native/macross30/command_writer.cpp b/native/macross30/command_writer.cpp
+new file mode 100644
+index 0000000..7ba5e25
+--- /dev/null
++++ b/native/macross30/command_writer.cpp
+@@ -0,0 +1,13 @@
++#include "command_writer.h"
++#include <chrono>
++#include <cstdio>
++#include <mutex>
++
++namespace { std::recursive_timed_mutex writer; }
++
++extern "C" bool macross_command_writer_enter(void) {
++    if (writer.try_lock_for(std::chrono::seconds(5))) return true;
++    std::fputs("[command-writer] the command buffer was not free for 5 s, going on without it\n", stderr);
++    return false;
++}
++extern "C" void macross_command_writer_leave(void) { writer.unlock(); }
+diff --git a/native/macross30/command_writer.h b/native/macross30/command_writer.h
+new file mode 100644
+index 0000000..2cda125
+--- /dev/null
++++ b/native/macross30/command_writer.h
+@@ -0,0 +1,18 @@
++#pragma once
++// One thread at a time writes the command buffer of the picture.
++//
++// While the game starts, its thread InitAppFirst makes the smaller sizes of its noise textures by drawing them (005AF590, 005B01CC), and the
++// main thread flips empty pictures meanwhile (00559E78). Both append to the one command buffer, and the original has no lock for it: two threads
++// that read the same end of the buffer write over each other. A flip command gets lost and the main thread waits for it for ever, or the picture
++// side reads numbers as commands. With a picture every 1/60 s the two hardly ever meet; without a frame limit 1.5 % of the starts stood still.
++//
++// Each side holds the buffer for one closed piece of commands. The wait has an end: after it the thread goes on as the original does.
++extern "C" bool macross_command_writer_enter(void);
++extern "C" void macross_command_writer_leave(void);
++struct MacrossCommandWriter {
++    const bool held = macross_command_writer_enter();
++    MacrossCommandWriter() = default;
++    MacrossCommandWriter(const MacrossCommandWriter&) = delete;
++    MacrossCommandWriter& operator=(const MacrossCommandWriter&) = delete;
++    ~MacrossCommandWriter() { if (held) macross_command_writer_leave(); }
++};
+diff --git a/native/macross30/task_time.cpp b/native/macross30/task_time.cpp
+new file mode 100644
+index 0000000..ab25e28
+--- /dev/null
++++ b/native/macross30/task_time.cpp
+@@ -0,0 +1,41 @@
++#include <cstdint>
++#include <cmath>
++#include <unordered_map>
++#include <atomic>
++extern "C" double macross_frame_elapsed_seconds(uint64_t thread);
++extern "C" float macross_frame_k(uint64_t thread);
++extern "C" void macross_g4_reset_age(uint32_t address);
++extern "C" uint32_t vm_read32(uint64_t address);
++namespace {
++struct State { uint32_t uid; int ticks; };
++thread_local std::unordered_map<uint32_t, State> tasks;
++thread_local float current_k = 1.0f;
++thread_local int current_ticks = 1;
++}
++extern "C" float macross_task_k(void) { return current_k; }
++extern "C" int macross_task_ticks(void) { return current_ticks; }
++extern "C" void macross_task_begin(uint64_t thread, uint32_t task, int paused) {
++    const uint32_t uid = vm_read32(task + 0x14);
++    auto [at, fresh] = tasks.try_emplace(task, State{uid, 1});
++    if (!fresh && at->second.uid != uid) { at->second = {uid, 1}; macross_g4_reset_age(task + 0x140); }
++    current_k = paused ? 0.0f : macross_frame_k(thread);
++    current_ticks = paused || current_k == 0.0f ? 0 : at->second.ticks;
++}
++extern "C" void macross_task_end(void) { current_k = 1.0f; current_ticks = 1; }
++extern "C" void macross_task_aged(uint32_t task, uint32_t whole) {
++    const auto at = tasks.find(task);
++    if (at != tasks.end()) at->second.ticks = int(whole);
++}
++namespace { thread_local double lag = 0.0; }
++// Jobs (the AI of all craft) run on a thread of their own, 0047CEAC, which has no frame clock: there k was always 1.
++// The scheduler publishes the k of each game frame, a job takes it for its whole run. Replaces the archived frame_time.cpp.
++namespace { std::atomic<float> game_k{1.0f}; thread_local float job_k = -1.0f; }
++extern "C" void macross_job_begin(void) { job_k = game_k.load(std::memory_order_relaxed); }
++extern "C" void macross_job_end(void) { job_k = -1.0f; }
++extern "C" float macross_frame_k(uint64_t thread) { return job_k >= 0.0f ? job_k : static_cast<float>(macross_frame_elapsed_seconds(thread) * 30.0); }
++extern "C" void macross_task_frame(uint64_t thread, int paused) {
++    const float k = macross_frame_k(thread);
++    game_k.store(k, std::memory_order_relaxed);
++    lag += 1.0 - (paused ? 0.0 : double(k));
++}
++extern "C" uint32_t macross_task_clock(uint32_t frame) { return lag == 0.0 ? frame : frame - uint32_t(int64_t(std::floor(lag + 1e-6))); }
+diff --git a/native/macross30/task_time.h b/native/macross30/task_time.h
+new file mode 100644
+index 0000000..dbd7177
+--- /dev/null
++++ b/native/macross30/task_time.h
+@@ -0,0 +1,110 @@
++#pragma once
++// Elapsed time of the task (projectile, effect, explosion, item, ...) whose update or post function is running.
++// The scheduler 000CB4DC opens a scope per call.
++//   macross_task_k()      elapsed game time of this frame in original 1/30 s steps (1 at 30 FPS, 0.5 at 60, 0 in a pause)
++//   macross_task_ticks()  original 30 Hz steps that this task's own age (+0x140) has just completed: 1 on its first
++//                         update, then age(now) - age(previous update); 0, 1, 2 ...
++// Both are 1 at 30 FPS and outside a scope, so the original result is kept there.
++#include <cstdint>
++#include <cmath>
++extern "C" float macross_task_k(void);
++extern "C" float macross_frame_k(uint64_t thread);
++extern "C" int macross_task_ticks(void);
++extern "C" void macross_task_begin(uint64_t thread, uint32_t task, int paused);
++extern "C" void macross_task_end(void);
++extern "C" void macross_task_aged(uint32_t task, uint32_t whole);
++// factor^k: a multiplicative step per tick. gain -> 1 - (1 - gain)^k: x += gain * (target - x).
++inline float macross_task_decay(float factor) { const float k = macross_task_k(); return k == 1.0f ? factor : std::pow(factor, k); }
++inline float macross_task_gain(float gain) { const float k = macross_task_k(); return k == 1.0f ? gain : 1.0f - std::pow(1.0f - gain, k); }
++// all four lanes * k: the addend of position += velocity
++template<class Vector> inline Vector macross_task_scaled(const Vector& source) {
++    Vector result = source; const float k = macross_task_k();
++    if (k != 1.0f) for (int i = 0; i < 4; ++i) macross_vr_set_lane(&result, i, macross_vr_lane(&source, i) * k);
++    return result;
++}
++// one component * k
++inline double macross_task_step(double value) { const float k = macross_task_k(); return k == 1.0f ? value : double(float(value * k)); }
++// a displacement of this frame -> per 1/30 s
++template<class Vector> inline Vector macross_task_per_tick(const Vector& source) {
++    Vector result = source; const float k = macross_task_k();
++    if (k != 1.0f && k > 0.0f) for (int i = 0; i < 4; ++i) macross_vr_set_lane(&result, i, macross_vr_lane(&source, i) / k);
++    return result;
++}
++template<class Vector> inline Vector macross_task_decayed(const Vector& factors) {
++    Vector result = factors;
++    if (macross_task_k() != 1.0f) for (int i = 0; i < 4; ++i) macross_vr_set_lane(&result, i, macross_task_decay(macross_vr_lane(&factors, i)));
++    return result;
++}
++// cosine of the largest turn per tick -> of this frame
++inline double macross_task_turn(double cosine) {
++    const float k = macross_task_k(); if (k == 1.0f || !(cosine < 1.0)) return cosine;
++    return double(float(std::cos(std::acos(cosine < -1.0 ? -1.0 : cosine) * (k > 1e-3f ? k : 1e-3f))));
++}
++// rotation per tick (x y z w) -> of this frame
++template<class Vector> inline Vector macross_task_rotation(const Vector& source) {
++    const float k = macross_task_k(); if (k == 1.0f) return source;
++    double v[4], sign; for (int i = 0; i < 4; ++i) v[i] = macross_vr_lane(&source, i);
++    const double s = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]); if (s < 1e-9) return source;
++    sign = v[3] < 0.0 ? -1.0 : 1.0;
++    const double half = std::atan2(s, v[3]*sign) * k, norm = std::sqrt(s*s + v[3]*v[3]);
++    Vector result = source;
++    for (int i = 0; i < 3; ++i) macross_vr_set_lane(&result, i, float(v[i] * sign / s * std::sin(half) * norm));
++    macross_vr_set_lane(&result, 3, float(std::cos(half) * norm));
++    return result;
++}
++// did one of the ticks that ended with this age hit it? "age % period == phase", "age == at"
++inline bool macross_task_due(int age, int period, int phase) {
++    for (int t = 0, n = macross_task_ticks(); t < n && t < period; ++t) if ((age - t) % period == phase) return true;
++    return false;
++}
++inline bool macross_task_at(int age, int at) { const int n = macross_task_ticks(); return at <= age && at > age - n; }
++// a counter of ticks, not below zero by more than the original's last step
++inline int64_t macross_task_countdown(int64_t value) { return value - macross_task_ticks(); }
++// the game's frame counter (006FFDA4) as if the game ran at 30 Hz
++extern "C" uint32_t macross_task_clock(uint32_t frame);
++extern "C" void macross_task_frame(uint64_t thread, int paused);
++// whole ticks by which the craft action step 0021BE90 advanced the counter before it calls the action's callback
++inline thread_local int macross_action_ticks = 1;
++// a random number r of 006FFDA4/00676610 (0..2^31-1), tested by the caller with "r % n == 0" on every update: the same odds per second
++inline uint64_t macross_task_roll(uint32_t r, int n) {
++    const float k = macross_task_k(); if (k == 1.0f) return r;
++    return double(r & 0x7fffffffu) / 2147483648.0 < 1.0 - std::pow(1.0 - 1.0 / n, double(k)) ? 0 : 1;
++}
++// AI percent roll 0049367C: k of the next roll when it is one that is repeated on every update (edits/odds.py); any other roll is one choice
++inline thread_local float macross_ai_roll_k = 1.0f, macross_ai_reaction_k = 1.0f;
++inline uint64_t macross_ai_percent(uint32_t r, int32_t percent, float k) {   // the caller tests r % 100 < percent
++    if (k == 1.0f) return r;
++    return double(r & 0x7fffffffu) / 2147483648.0 < 1.0 - std::pow(1.0 - percent / 100.0, double(k)) ? 0 : 99;
++}
++extern "C" void macross_job_begin(void);
++extern "C" void macross_job_end(void);
++extern "C" uint32_t macross_g3_count(uint32_t, uint32_t, float, bool, uint64_t);
++// AI code: a counter stepped by one per update, and the displacement +0x60 of a craft per tick
++inline uint64_t macross_ai_count(uint64_t thread, uint32_t field, uint32_t value, bool down) { return uint64_t(int64_t(int32_t(macross_g3_count(field, value, macross_frame_k(thread), down, UINT64_MAX)))); }
++template<class Vector> inline Vector macross_ai_per_tick(uint64_t thread, const Vector& source) {
++    Vector result = source; const float k = macross_frame_k(thread);
++    if (k != 1.0f && k > 0.0f) for (int i = 0; i < 4; ++i) macross_vr_set_lane(&result, i, macross_vr_lane(&source, i) / k);
++    return result;
++}
++
++// x += (goal - x) * a on every update, for the time of this frame: factor for that step
++inline double macross_ease(float k, double a) { return k == 1.0f || a <= 0.0 || a >= 1.0 ? 1.0 : (1.0 - std::pow(1.0 - a, double(k))) / a; }
++// covers, barrels and arms of a craft (+0x4670..+0x467C): its callback +0x49BC eases them by one step per update; keep the part of this frame
++#ifdef vm_write32
++struct MacrossStateBlend {   // floats that code of the game moves by one step per update: apply() keeps the part k of that step (k < 1; below 30 FPS one step per update as before)
++    uint32_t at, old[36]; int n; float k;
++    MacrossStateBlend(uint32_t address, int words, float step) : at(address), n(words), k(step) { if (k < 1.0f) for (int i = 0; i < n; ++i) old[i] = vm_read32(at + 4 * i); }
++    void apply() {
++        if (k < 1.0f) for (int i = 0; i < n; ++i) {
++            const uint32_t now = vm_read32(at + 4 * i); float x, y; memcpy(&x, &old[i], 4); memcpy(&y, &now, 4);
++            const auto number = [](float v) { return v == 0.0f || (std::fabs(v) > 1e-9f && std::fabs(v) < 1e4f); };   // not a counter or a pointer
++            if (now == old[i] || !number(x) || !number(y)) continue;
++            y = x + (y - x) * k; uint32_t bits; memcpy(&bits, &y, 4); vm_write32(at + 4 * i, bits);
++        }
++    }
++};
++struct MacrossPartEase : MacrossStateBlend {
++    MacrossPartEase(uint32_t craft, float step) : MacrossStateBlend(craft + 0x4670, 4, step) {}
++    ~MacrossPartEase() { apply(); }
++};
++#endif
+diff --git a/native/release040/accepted-m29/realtime_step.h b/native/release040/accepted-m29/realtime_step.h
+new file mode 100644
+index 0000000..132b2cf
+--- /dev/null
++++ b/native/release040/accepted-m29/realtime_step.h
+@@ -0,0 +1,430 @@
++#pragma once
++#include <stdint.h>
++#include <cstring>
++#include <cstdlib>
++
++// Opt-in timing experiment. No guest state is changed by the producer/probe.
++extern "C" void macross_realtime_step_begin(uint64_t thread_id);
++extern "C" void macross_realtime_step_end(uint64_t thread_id);
++extern "C" void macross_realtime_step_consumer(uint64_t thread_id, double incoming);
++extern "C" double macross_realtime_step_value(uint64_t thread_id, uint32_t pc,
++    uint64_t constant_ea, double original, double incoming);
++extern "C" double macross_variable_step_floor(uint64_t thread_id,
++    double computed, double original_floor);
++extern "C" double macross_main_elapsed_step(uint64_t thread_id, double original);
++extern "C" double macross_animation_elapsed_step(uint64_t thread_id, double original, double elapsed);
++// -1 preserves the unmodified call; otherwise execute this many original
++// 30 Hz timer ticks. The remainder belongs to the frame, not guest objects.
++extern "C" int macross_fixed_timer_ticks(uint64_t thread_id, uint32_t pc);
++extern "C" uint32_t vm_read32(uint64_t addr);
++
++extern "C" int macross_object_timer_ticks(uint64_t,uint32_t,uint32_t,uint32_t,uint32_t);
++extern "C" int macross_actor_object_timer_ticks(uint64_t,uint32_t,uint32_t,uint32_t,uint32_t);
++// Fractional presentation phase of an already advanced actor status timer.
++// Does not advance time; outside the matching scope it returns the guest value.
++extern "C" double macross_actor_object_timer_phase(uint64_t thread, uint32_t pc,
++    uint32_t actor, uint32_t counter);
++// Positive asset-time crossing, fenced against repeated equality consumers.
++extern "C" bool macross_actor_object_timer_event(uint64_t thread, uint32_t pc,
++    uint32_t actor, uint32_t counter, uint32_t target);
++// Signed-16 positive eligibility window. Ceil preserves its positive fractional
++// remainder. Every explicit guest assignment must reset its native phase.
++extern "C" void macross_actor_window_reset(uint32_t address);
++extern "C" uint16_t macross_actor_window_decrement(uint64_t thread, uint32_t address, uint16_t value);
++extern "C" void macross_actor_object_timer_reset(uint32_t actor);
++extern "C" uint32_t macross_fade_counter(uint64_t,uint32_t,uint32_t,uint32_t);
++extern "C" double macross_fade_ratio(uint64_t,uint32_t,double);
++// Input windows use real elapsed time in original 30 Hz units. The guest's
++// shared frame counter remains unchanged for its other consumers.
++extern "C" uint32_t macross_input_clock(uint64_t thread, uint32_t clock, uint32_t original);
++// Script-authored frame durations are 30 Hz asset units, advanced by elapsed
++// game time. Counter addresses identify independent coroutine clocks.
++extern "C" uint32_t macross_script_counter(uint64_t thread, uint32_t address,
++    uint32_t original, int direction);
++// Presentation clocks retain fractions while the guest stores asset-frame
++// integers. Original UI pause queries remain at the lifted call sites.
++extern "C" void macross_ui_counter_reset(uint32_t address);
++extern "C" uint32_t macross_ui_counter(uint64_t thread, uint32_t address,
++    uint32_t original, uint32_t limit);
++extern "C" uint32_t macross_ui_transition_counter(uint64_t thread, uint32_t object,
++    uint32_t original, uint32_t duration);
++extern "C" uint32_t macross_ui_transition_alpha(uint64_t thread, uint32_t object,
++    uint32_t original_counter, uint32_t duration, uint32_t original_alpha);
++extern "C" double macross_ui_transition_axis(uint64_t thread, uint32_t object,
++    uint32_t original_counter, uint32_t duration, int wide, int axis, double original);
++
++// Actor movement runs per call in original 30 Hz units. 00239568 receives the
++// actor's post-override elapsed game seconds; its callees read k = elapsed*30.
++// Outside a scope, or with delta disabled, k is exactly 1 (original code path).
++extern "C" void macross_actor_step_push(uint64_t thread, double elapsed);
++extern "C" void macross_actor_step_pop(uint64_t thread);
++extern "C" float macross_actor_k(uint64_t thread);
++// Per-call multiplicative damping v *= factor -> 1 - k(1 - factor). For the
++// order accelerate -> integrate -> damp this keeps steady speed, peak per-call
++// velocity and the distance while thrust is held; coast distance after release
++// still differs with FPS (model 3.02 / 4.53 / 5.29 at 30 / 60 / 120). Other
++// orders and models are not covered by this form.
++extern "C" float macross_actor_damping(uint64_t thread, float factor);
++// Pure multiplicative decay, with no force/integration coupling at this site:
++// factor^k preserves the decay over equal elapsed time. Not interchangeable
++// with the legacy accelerate/integrate/damp model above.
++extern "C" float macross_actor_decay(uint64_t thread, float factor);
++// Per-call integer frame counters (30 Hz asset units) advanced by actor time:
++// returns original+1 or original. Threshold (<, >=) consumers keep their time;
++// equality consumers DO NOT: above 30 FPS the same value is seen on several
++// calls, and with zero elapsed (pause) on every call, so one-shot events fire
++// repeatedly (tools/tests/test_action_timer.py). Below 30 FPS the counter
++// runs slow (one step per call at most). Not for counters with == consumers.
++extern "C" uint32_t macross_actor_counter(uint64_t thread, uint32_t address, uint32_t original);
++// Command duration (+44F8) has equality consumers as well as thresholds.
++// The producer advances elapsed asset units, including multiple units below
++// 30 FPS. Event consumers must use a separate once-per-command-epoch fence.
++extern "C" void macross_actor_command_reset(uint32_t actor);
++extern "C" uint32_t macross_actor_command_counter(uint64_t thread, uint32_t actor, uint32_t original_result);
++extern "C" bool macross_actor_command_event(uint64_t thread, uint32_t actor, uint32_t consumer, uint32_t target);
++// Movement-mode elapsed units (+450C), independent of status/command clocks.
++extern "C" void macross_actor_mode_reset(uint32_t actor);
++extern "C" uint32_t macross_actor_mode_counter(uint64_t thread, uint32_t actor, uint32_t counter);
++// Per-call integer amount added to an accumulating guest field (gauges in 30 Hz
++// units): returns delta * k with the fraction carried per field address.
++// Identity when k == 1 (outside an actor scope, delta off, or inside a 30 Hz
++// action tick, so discrete per-tick consumption is not scaled twice).
++extern "C" int32_t macross_actor_scaled_int(uint64_t thread, uint32_t address, int32_t delta);
++// Diagnostics (MACROSS_SITE_CENSUS=<path>): count per-frame hits of an
++// instrumented per-call state update (site id, guest field address).
++extern "C" void macross_site_hit(uint32_t site, uint32_t address);
++// Optional read-only, staged state trace. Disabled: no guest reads. Enabled
++// with MACROSS_MOTION_TRACE=<csv>; records only actors with an input object.
++extern "C" void macross_actor_motion_probe(uint64_t thread, uint32_t site, uint32_t actor);
++class MacrossActorMotionTrace {
++    uint64_t thread_; uint32_t site_, actor_;
++public:
++    MacrossActorMotionTrace(uint64_t thread, uint32_t site, uint32_t actor)
++        : thread_(thread), site_(site), actor_(actor) { macross_actor_motion_probe(thread_, site_, actor_); }
++    ~MacrossActorMotionTrace() { macross_actor_motion_probe(thread_, site_ | 0x80000000u, actor_); }
++};
++extern "C" void macross_camera_motion_probe(uint64_t thread, uint32_t site, uint32_t manager);
++// Coupled camera follower in original 30 Hz units. Presentation time owns the
++// response (the original camera also evaluates while actor time is paused).
++// `result` initially contains the original VMX result, preserved bit-for-bit at
++// k=1 and when inactive. A moving target's previous sample belongs to `field`.
++// `lanes`: bit i set = lane i is the identified pure follow recurrence (difference == target -
++// current, no addend); only those lanes are converted, the others keep the original result bits.
++extern "C" bool macross_camera_follow_step(uint64_t thread, uint32_t field,
++    const float* current, const float* target, const float* alpha, float* result, unsigned lanes);
++extern "C" void macross_camera_follow_reset();
++extern "C" void macross_camera_stage_probe(uint64_t thread,uint32_t site,uint32_t entry);
++// Read-only diagnostics of the actual lifted follow operands. Status: 0 guard
++// rejected, 1 original result retained, 2 fractional result produced.
++extern "C" void macross_camera_follow_probe(uint64_t thread, uint32_t field, unsigned status,
++    const float* current, const float* target, const float* alpha,
++    const float* difference, const float* addend, const float* result);
++
++// Discrete actor logic (action handlers: frame-counted timers whose equality
++// tests fire one-shot events) runs in whole original 30 Hz ticks. Time is
++// owned by the actor (+0x4D4C state machine), not the dispatch pc: each actor
++// update scope (one 00239568 call) accrues its k once and decides the ticks;
++// every dispatch inside that same scope (re-entry) runs the same number of
++// ticks, as each would have run once in a 30 Hz update. A second 00239568 call
++// in one frame is a separate update and accrues again, as the original does.
++// New/resumed (missed a frame) actor: first tick immediately. Zero elapsed
++// (pause): no ticks. Handler switch keeps the phase. Returns 0..2, or -1 when
++// actor delta is inactive (call once, original path). `pc` is diagnostic.
++extern "C" int macross_actor_ticks(uint64_t thread, uint32_t pc, uint32_t actor);
++
++// Lane helpers for lifted VMX code. A vector register holds the guest's
++// big-endian bytes (vmx_ld4 byte-swaps each word before arithmetic), so each
++// lane is read and written big-endian here. Identity when k == 1.
++inline float macross_vr_lane(const void* vector, int lane) {
++    const uint8_t* b = static_cast<const uint8_t*>(vector) + 4 * lane;
++    const uint32_t bits = uint32_t(b[0]) << 24 | uint32_t(b[1]) << 16 | uint32_t(b[2]) << 8 | b[3];
++    float value; std::memcpy(&value, &bits, 4); return value;
++}
++inline void macross_vr_set_lane(void* vector, int lane, float value) {
++    uint32_t bits; std::memcpy(&bits, &value, 4);
++    uint8_t* b = static_cast<uint8_t*>(vector) + 4 * lane;
++    b[0] = uint8_t(bits >> 24); b[1] = uint8_t(bits >> 16); b[2] = uint8_t(bits >> 8); b[3] = uint8_t(bits);
++}
++template<class Vector> inline Vector macross_vr_scaled(uint64_t thread, const Vector& source) {
++    Vector result = source;
++    const float k = macross_actor_k(thread);
++    if (k == 1.0f) return result;
++    for (int i = 0; i < 4; ++i) macross_vr_set_lane(&result, i, macross_vr_lane(&result, i) * k);
++    return result;
++}
++template<class Vector> inline void macross_vr_damping(uint64_t thread, Vector* factors) {
++    if (macross_actor_k(thread) == 1.0f) return;
++    for (int i = 0; i < 4; ++i)
++        macross_vr_set_lane(factors, i, macross_actor_damping(thread, macross_vr_lane(factors, i)));
++}
++template<class Vector> inline void macross_vr_decay(uint64_t thread, Vector* factors) {
++    if (macross_actor_k(thread) == 1.0f) return;
++    for (int i = 0; i < 4; ++i)
++        macross_vr_set_lane(factors, i, macross_actor_decay(thread, macross_vr_lane(factors, i)));
++}
++template<class Vector> inline void macross_vr_camera_follow(uint64_t thread, uint32_t field,
++    Vector* result, const Vector& current, const Vector& target, const Vector& alpha,
++    const Vector& difference, const Vector& addend) {
++    float c[4], t[4], a[4], r[4], d[4], z[4]; unsigned lanes=0;
++    for (int i=0;i<4;++i) {
++        c[i]=macross_vr_lane(&current,i); t[i]=macross_vr_lane(&target,i);
++        a[i]=macross_vr_lane(&alpha,i); r[i]=macross_vr_lane(result,i);
++        // Only the identified pure follow recurrence. Preserve overrides or
++        // a different source/destination state rather than guessing its units.
++        d[i]=macross_vr_lane(&difference,i); z[i]=macross_vr_lane(&addend,i);
++        if (z[i]==0 && d[i]==float(t[i]-c[i])) lanes|=1u<<i;
++    }
++    // The position lanes x/y/z must all be the pure recurrence. The w lane of the camera
++    // vectors is not a position (captured flight operands: current 6.4e35, target/difference
++    // NaN, alpha 2e-38, result NaN): when it is not the recurrence it keeps its original
++    // result bits instead of rejecting the whole vector (r25: 9013/9013 flight frames rejected).
++    // negative control only (MACROSS_CAMERA_W_STRICT=1): the r24/r25 guard (all four lanes)
++    static const bool w_strict=[]{const char* e=std::getenv("MACROSS_CAMERA_W_STRICT");return e&&e[0]=='1';}();
++    const bool eligible=w_strict?lanes==15u:(lanes&7u)==7u;
++    const bool changed=eligible && macross_camera_follow_step(thread,field,c,t,a,r,lanes);
++    if (changed)
++        for (int i=0;i<4;++i) macross_vr_set_lane(result,i,r[i]);
++    macross_camera_follow_probe(thread,field,eligible?(changed?2u:1u):0u,c,t,a,d,z,r);
++}
++
++// Converted motion handlers (action_delta.cpp): the running segment's values and coefficients.
++extern "C" int macross_action_delta_begin(uint64_t thread, uint32_t actor);
++extern "C" double macross_action_delta_enter(uint64_t thread, uint32_t actor, int index);
++extern "C" void macross_action_delta_leave(uint64_t thread, uint32_t actor);
++extern "C" uint32_t macross_action_step(uint64_t thread);
++extern "C" float macross_action_phase(uint64_t thread);
++extern "C" float macross_action_continuous(uint64_t thread, float counter, float limit);
++extern "C" float macross_action_shown(uint64_t thread, float counter, float floor);
++extern "C" uint32_t macross_action_latch(uint64_t thread, uint32_t actor, uint32_t field, uint32_t bits);
++extern "C" float macross_action_response(uint64_t thread, uint32_t gain_bits);
++extern "C" float macross_action_forcing(uint64_t thread, float decay);
++extern "C" void macross_action_rewound(uint64_t thread, uint32_t actor);
++extern "C" uint32_t macross_action_pinned(uint64_t thread);
++extern "C" void macross_action_pin_animation(uint64_t thread, uint32_t actor);
++extern "C" void macross_action_pin_attitude(uint64_t thread, uint32_t actor, uint32_t lanes);
++extern "C" uint32_t macross_action_attitude_pin(uint64_t thread, uint32_t actor);
++// value * response: the addend of x += gain * (target - x), for a segment instead of a whole tick.
++template<class Vector> inline Vector macross_vr_response(uint64_t thread, Vector value, uint32_t gain_bits) {
++    const float factor = macross_action_response(thread, gain_bits);
++    if (factor == 1.0f) return value;
++    for (int i = 0; i < 4; ++i) macross_vr_set_lane(&value, i, macross_vr_lane(&value, i) * factor);
++    return value;
++}
++// value in the segment that starts a tick, zero in the others: an impulse the original added once per tick.
++template<class Vector> inline Vector macross_vr_stepped(uint64_t thread, Vector value) {
++    if (macross_action_step(thread)) return value;
++    for (int i = 0; i < 4; ++i) macross_vr_set_lane(&value, i, 0.0f);
++    return value;
++}
++// value * forcing, per lane: the addend of x = decay * x + value, for a segment instead of a whole tick.
++template<class Vector> inline Vector macross_vr_forced(uint64_t thread, Vector value, const Vector& decay) {
++    for (int i = 0; i < 4; ++i) {
++        const float factor = macross_action_forcing(thread, macross_vr_lane(&decay, i));
++        if (factor != 1.0f) macross_vr_set_lane(&value, i, macross_vr_lane(&value, i) * factor);
++    }
++    return value;
++}
++
++// Rotation of the mover 0025712C on elapsed time (rotation_delta.cpp).
++#include <cmath>
++extern "C" int macross_angular_enabled(void);
++extern "C" float macross_angular_k(uint64_t thread);
++extern "C" bool macross_actor_angular_response(uint64_t thread, double spring, unsigned spring_lanes,
++    double damping, const float* angle, const float* velocity, float* before_damping, float* delta_angle);
++// value * k: the fallback of a spring's addend when the coupled response is refused.
++template<class Vector> inline Vector macross_angular_scaled(uint64_t thread, const Vector& source) {
++    Vector result = source;
++    const float k = macross_angular_k(thread);
++    if (k == 1.0f) return result;
++    for (int i = 0; i < 4; ++i) macross_vr_set_lane(&result, i, macross_vr_lane(&result, i) * k);
++    return result;
++}
++// The damping of the angular velocity, w *= d once per tick: d^k. `hooked`: the site had the archived
++// linear form 1 - k (1 - d), which it keeps with MACROSS_ACTOR_ROTATION=0.
++template<class Vector> inline void macross_angular_decay(uint64_t thread, Vector* factors, bool hooked) {
++    if (!macross_angular_enabled()) { if (hooked) macross_vr_damping(thread, factors); return; }
++    macross_vr_decay(thread, factors);
++}
++// What the spring site leaves for the integration site of the same call.
++struct MacrossAngularResponse {
++    bool ready = false;
++    float delta[3] = {};
++};
++// The spring site. `velocity` holds the angular velocity before the spring and gets the velocity as it
++// is before the later damping; the angle's increment is kept in `response`. False (k == 1, unequal
++// damping tunables at the two kinds of damping site, values outside the response's domain) changes nothing.
++// `reset`: the call came through loc_0025A1A0 (mode 0), which clears the pitch and roll angles on every
++// tick before the spring: their tick map is x1 = w, w' = d w, so after k ticks x = d^(k-1) w0 (a pause,
++// k == 0, keeps the angles the guest statement has just cleared: `saved`).
++// `pinned`: lanes whose angle a motion handler assigned in this update with the rate zeroed, as it does
++// on every tick. The original shows such an angle after one tick of these statements on every tick, so
++// the lane gets that one tick whatever the frame's length (macross_action_attitude_pin).
++template<class Vector> inline bool macross_prepare_angular_response(uint64_t thread, uint32_t toc, double spring,
++    unsigned spring_lanes, const Vector& angle, Vector* velocity, MacrossAngularResponse* response,
++    bool reset, const Vector* saved, unsigned pinned) {
++    response->ready = false;
++    const float k = macross_angular_k(thread);
++    if (k == 1.0f) return false;
++    float damping[2];
++    const uint32_t offsets[2] = {0x3EA8, 0x3EB8};
++    for (int i = 0; i < 2; ++i) {
++        const uint32_t bits = vm_read32(vm_read32(toc + offsets[i]));
++        float value; std::memcpy(&value, &bits, 4); damping[i] = 1.0f - value;
++    }
++    // The damping sites after the integration use one of these two tunables. If they differ, which one
++    // follows is decided later in the call: keep the scaled statements instead of guessing.
++    if (damping[0] != damping[1]) return false;
++    float theta[3], omega[3], next[3], delta[3];
++    for (int i = 0; i < 3; ++i) { theta[i] = macross_vr_lane(&angle, i); omega[i] = macross_vr_lane(velocity, i); }
++    if (reset && saved) {
++        if (!macross_actor_angular_response(thread, 0.0, 0u, damping[0], theta, omega, next, delta)) return false;
++        for (int i = 0; i < 3; i += 2) {
++            next[i] = omega[i];
++            delta[i] = k == 0.0f ? macross_vr_lane(saved, i) : float(std::pow(double(damping[0]), double(k) - 1.0) * double(omega[i]));
++        }
++    } else if (!macross_actor_angular_response(thread, spring, spring_lanes, damping[0], theta, omega, next, delta)) return false;
++    if (k != 0.0f) for (int i = 0; i < 3; ++i) if ((pinned >> i) & 1u) {
++        // the original's statements for one tick: w1 = w - s x (single precision), x += w1, w = d w1
++        const float w1 = ((spring_lanes >> i) & 1u) ? omega[i] - float(double(theta[i]) * spring) : omega[i];
++        delta[i] = w1;
++        next[i] = float(double(w1) * std::pow(double(damping[0]), 1.0 - double(k)));
++    }
++    for (int i = 0; i < 3; ++i) { macross_vr_set_lane(velocity, i, next[i]); response->delta[i] = delta[i]; }
++    response->ready = true;
++    return true;
++}
++// The integration site: the increment of the attitude. On a path without a spring site the response
++// is the plain decay's (travel w (1 - d^k) / (1 - d) under the later d^k); refused, the velocity times k.
++template<class Vector> inline Vector macross_angular_increment(uint64_t thread, uint32_t toc, const Vector& angle,
++    const Vector& velocity, MacrossAngularResponse* response) {
++    if (!response->ready && macross_angular_k(thread) != 1.0f) {
++        Vector coasting = velocity;
++        macross_prepare_angular_response(thread, toc, 0.0, 0u, angle, &coasting, response, false, static_cast<const Vector*>(nullptr), 0u);
++    }
++    Vector delta = macross_angular_scaled(thread, velocity);
++    if (response->ready) for (int i = 0; i < 3; ++i) macross_vr_set_lane(&delta, i, response->delta[i]);
++    return delta;
++}
++// The yaw part of the same increment, which the heading at actor+0x4648 takes (loc_002575F0).
++inline double macross_angular_yaw_increment(uint64_t thread, double velocity, const MacrossAngularResponse& response) {
++    if (response.ready) return response.delta[1];
++    const float k = macross_angular_k(thread);
++    return k == 1.0f ? velocity : double(float(velocity * k));
++}
++
++// Producers of angular velocity outside the mover (rotation_delta.cpp).
++extern "C" float macross_steering_k(uint64_t thread);
++extern "C" float macross_steering_added(uint64_t thread, uint32_t angular_velocity, uint32_t lane, float before, float addend);
++extern "C" bool macross_steering_assigned(uint64_t thread, uint32_t angular_velocity, uint32_t lane, float value, float gain);
++extern "C" double macross_steering_slew(uint64_t thread, uint32_t angular_velocity, float before, double error, double limit, double increment);
++extern "C" float macross_steering_released(uint64_t thread, uint32_t angular_velocity, float before, float factor);
++extern "C" unsigned macross_steering_take(uint64_t thread, uint32_t angular_velocity, double damping,
++    const float* velocity, float* before_damping, float* delta_angle);
++// One lane of the angular velocity at `angular_velocity` (body+0x80).
++inline float macross_steering_lane(uint32_t angular_velocity, uint32_t lane) {
++    const uint32_t bits = vm_read32(angular_velocity + 4u * lane);
++    float value; std::memcpy(&value, &bits, 4); return value;
++}
++// w += addend with one lane driven by the stick: noted for the mover. False in a pause: nothing is added.
++template<class Vector> inline bool macross_steering_push(uint64_t thread, uint32_t angular_velocity, const Vector& addend, uint32_t lane) {
++    if (macross_steering_k(thread) == 0.0f) return false;
++    macross_steering_added(thread, angular_velocity, lane, macross_steering_lane(angular_velocity, lane), macross_vr_lane(&addend, int(lane)));
++    return true;
++}
++// w *= factor on every lane (the stick at rest): the factor of this step. False in a pause: no scaling.
++template<class Vector> inline bool macross_steering_release(uint64_t thread, uint32_t angular_velocity, Vector* factors) {
++    if (macross_steering_k(thread) == 0.0f) return false;
++    const float factor = macross_steering_released(thread, angular_velocity, macross_steering_lane(angular_velocity, 1u), macross_vr_lane(factors, 0));
++    for (int i = 0; i < 4; ++i) macross_vr_set_lane(factors, i, factor);
++    return true;
++}
++// The mover's integration site, after macross_angular_increment: the lanes the command stage noted in this
++// update get the angle's increment of producer + mover over the step, and `velocity` (the angular velocity
++// as loaded) the value the damping site's d^k turns into what k ticks leave. True: store `velocity` back.
++template<class Vector> inline bool macross_steering_apply(uint64_t thread, uint32_t toc, uint32_t angular_velocity,
++    Vector* delta, Vector* velocity, MacrossAngularResponse* response) {
++    float damping[2], current[3], next[3], travel[3];
++    const uint32_t offsets[2] = {0x3EA8, 0x3EB8};
++    for (int i = 0; i < 2; ++i) {
++        const uint32_t bits = vm_read32(vm_read32(toc + offsets[i]));
++        float value; std::memcpy(&value, &bits, 4); damping[i] = 1.0f - value;
++    }
++    for (int i = 0; i < 3; ++i) current[i] = macross_vr_lane(velocity, i);
++    const unsigned lanes = macross_steering_take(thread, angular_velocity, damping[0] == damping[1] ? double(damping[0]) : 0.0, current, next, travel);
++    if (!lanes) return false;
++    for (int i = 0; i < 3; ++i) if ((lanes >> i) & 1u) { macross_vr_set_lane(delta, i, travel[i]); macross_vr_set_lane(velocity, i, next[i]); }
++    for (int i = 0; i < 3; ++i) response->delta[i] = macross_vr_lane(delta, i);
++    response->ready = true;
++    return true;
++}
++
++class MacrossActorStepScope {
++    uint64_t thread_;
++public:
++    MacrossActorStepScope(uint64_t thread, double elapsed) : thread_(thread) {
++        macross_actor_step_push(thread_, elapsed);
++    }
++    ~MacrossActorStepScope() { macross_actor_step_pop(thread_); }
++    MacrossActorStepScope(const MacrossActorStepScope&) = delete;
++    MacrossActorStepScope& operator=(const MacrossActorStepScope&) = delete;
++};
++
++// Runs an action-handler dispatch `ticks` times, each inside an exact 30 Hz
++// actor scope (k == 1, so hooks inside the handler stay on the original
++// per-call path and nothing is scaled twice). `dispatch` re-reads the current
++// handler from the actor each time; a handler switch takes effect next tick.
++// `idle` runs instead when this update has no tick (see dispatch_ticks).
++template<class Context, class Dispatch, class Idle>
++inline void macross_actor_dispatch(Context* ctx, uint32_t pc, uint32_t actor, Dispatch dispatch, Idle idle) {
++    if (const int segments = macross_action_delta_begin(ctx->thread_id, actor)) {
++        for (int i = 0; i < segments; ++i) {
++            const double seconds = macross_action_delta_enter(ctx->thread_id, actor, i);
++            if (seconds <= 0) break;
++            { MacrossActorStepScope segment(ctx->thread_id, seconds); dispatch(ctx); }
++            macross_action_delta_leave(ctx->thread_id, actor);
++        }
++        return;
++    }
++    const int ticks = macross_actor_ticks(ctx->thread_id, pc, actor);
++    if (ticks < 0) { dispatch(ctx); return; }
++    if (!ticks) { idle(ctx); return; }
++    for (int i = 0; i < ticks; ++i) {
++        MacrossActorStepScope tick(ctx->thread_id, 1.0 / 30.0);
++        dispatch(ctx);
++    }
++}
++template<class Context, class Dispatch>
++inline void macross_actor_dispatch(Context* ctx, uint32_t pc, uint32_t actor, Dispatch dispatch) {
++    macross_actor_dispatch(ctx, pc, actor, dispatch, [](Context*) {});
++}
++
++template<class Context, class Tick>
++inline void macross_run_frame_timer(Context* ctx, uint32_t pc, uint64_t callback_ea, Tick tick) {
++    const auto object = uint32_t(ctx->gpr[3]);
++    const int count = callback_ea ? macross_actor_object_timer_ticks(ctx->thread_id, pc, object,
++        vm_read32(object+0x4A28), vm_read32(callback_ea)) : macross_fixed_timer_ticks(ctx->thread_id, pc);
++    if (count < 0) { tick(ctx); return; }
++    const auto argument = ctx->gpr[3];
++    const uint32_t registration = count && callback_ea ? vm_read32(callback_ea) : 0;
++    for (int i = 0; i < count; ++i) {
++        ctx->gpr[3] = argument;
++        ctx->fpr[1] = double(1.0f / 30.0f);
++        if (callback_ea) {
++            MacrossActorStepScope asset_tick(ctx->thread_id, 1.0 / 30.0);
++            tick(ctx);
++        } else tick(ctx);
++        // Completion/replacement invalidates the old callback immediately.
++        if (callback_ea && vm_read32(callback_ea) != registration) break;
++    }
++}
++
++class MacrossRealtimeStepFrame {
++    uint64_t thread_id_;
++public:
++    explicit MacrossRealtimeStepFrame(uint64_t thread_id) : thread_id_(thread_id) {
++        macross_realtime_step_begin(thread_id_);
++    }
++    ~MacrossRealtimeStepFrame() { macross_realtime_step_end(thread_id_); }
++    MacrossRealtimeStepFrame(const MacrossRealtimeStepFrame&) = delete;
++    MacrossRealtimeStepFrame& operator=(const MacrossRealtimeStepFrame&) = delete;
++};

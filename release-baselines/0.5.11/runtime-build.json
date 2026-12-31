@@ -1,0 +1,120 @@
+{
+  "version": "0.5.11",
+  "base": "public 0.5.10 link inputs (final/runtime/link-inputs/release-0510-r1)",
+  "base_exe_sha256": "0f07c4f578aa0dd1cb585e5c56d96602774dddf6165a558942e4f93e783b9bd7",
+  "replaced": {
+    "ppu_recomp_000.cpp.obj": {
+      "sha256": "9dcd59b99dc322cbe9523503098df44f323118a39530880a029fd444696b8bf2"
+    },
+    "ppu_recomp_001.cpp.obj": {
+      "sha256": "e3d17cd3ea5bc2b48a31e10edab0298473c26796f2b50d107a2bf0a97192f2ef"
+    },
+    "ppu_recomp_002.cpp.obj": {
+      "sha256": "f1b696808ff472d118fd1a11b75a0d4ac1493ece8e2e3e505c8234f2832eaab0"
+    },
+    "ppu_recomp_004.cpp.obj": {
+      "sha256": "d7190608e275409d635f616e74e20800bb8218d3c6a8b06c2042910bf1b8cb64"
+    },
+    "ppu_recomp_005.cpp.obj": {
+      "sha256": "ed9bff49ab3639bdf3378a131f5b9c243a2eae703e510d9a339aae446b8de471"
+    },
+    "ppu_recomp_006.cpp.obj": {
+      "sha256": "57487ef4be164419e984d887427c3e26e3157e9f3c5f3cd86f2219856eedf8ee"
+    },
+    "ppu_recomp_010.cpp.obj": {
+      "sha256": "499a0438028aa9873203c6d14d27bbc671b2e5aece65fadbffff0b903b8b7ea3"
+    },
+    "ppu_recomp_011.cpp.obj": {
+      "sha256": "7514229d967683d4a3506acf8a9c9f9336ee82a1e0ace85517e556009b6131c1"
+    },
+    "task_time.cpp.obj": {
+      "sha256": "4911ceec6802a80de6e5e4071317b59c18246b8523274f61056656caee255323"
+    },
+    "ppu_recomp_012.cpp.obj": {
+      "sha256": "e447861100e13da3556a18e6cb1048cbd16235e25882f8c1450e73897eebe38a"
+    },
+    "ppu_recomp_013.cpp.obj": {
+      "sha256": "80803167a1e4dc4a08d6acf20811bfdfcfb2b521358c8717e1b8bdc937663289"
+    },
+    "command_writer.cpp.obj": {
+      "sha256": "49cd7c9b74326c2a344db1f0947b7532b53381bb8aa6ca0fcaf8b19be3e75d86"
+    }
+  },
+  "source": "release/0.5.11-source 2add0b51c81c18ec6128c166e614b6ef42ce2bf5 (runtime.patch, against df30d26e0d6bab79876204a7dd6686ae609cfa2c)",
+  "source_patch_sha256": "baf050ac5128a67812c2c14fb8e60b697a24f6df9dd36c4dff5afdcfefe4e716",
+  "candidate_exe_sha256": "01e3fccb5592895d604ff59e011503e4d0d0e025813c9a0ea88b6f0101be9040",
+  "packaged_exe_sha256": "01e3fccb5592895d604ff59e011503e4d0d0e025813c9a0ea88b6f0101be9040",
+  "pe": {
+    "pdb_paths_generalized": 0,
+    "changed_bytes": 0,
+    "same_length": true,
+    "executable_sections_identical": [
+      {
+        "name": ".text",
+        "sha256": "cab80cc7ff016c7351499226be3064bab4911ec3958f399fc84f3bd929e3c260"
+      }
+    ],
+    "non_metadata_bytes_identical": true,
+    "before_sha256": "01e3fccb5592895d604ff59e011503e4d0d0e025813c9a0ea88b6f0101be9040",
+    "after_sha256": "01e3fccb5592895d604ff59e011503e4d0d0e025813c9a0ea88b6f0101be9040"
+  },
+  "materials": {
+    "sha256": "ff99ca4e017a62d2776073460428fcbf7b954ea7ea50fc23fa3c13943dfb0adc",
+    "maps": 108
+  },
+  "hd_textures": {
+    "available": true,
+    "maps": 260,
+    "prepare": "local-original-data",
+    "recipe_sha256": "3bb3fa55fd4899d6a90326247fc66bb2035eadf54f27de08ae065b650a673d25"
+  },
+  "runtime_file": {
+    "name": "msvcp140_2.dll",
+    "sha256": "1d60da3ac2b06482912ca852fa7047436e6e474b4cfffa3bf77f4598cfbf454c",
+    "reason": "unchanged since 0.5.8"
+  },
+  "program": {
+    "file": "Macross30-program-0.5.11.zip",
+    "bytes": 87662493,
+    "sha256": "b836dbea9111a278605ddde9af8f95fbb53480a5e97412122d4f17161428aa90"
+  },
+  "changed_program_members": [
+    "program/base-game/recipe.json",
+    "program/bin/Macross30Recompiled.exe",
+    "program/bin/assets/locale-base.json",
+    "program/program-manifest.json"
+  ],
+  "translation_payloads": {
+    "ru-RU": {
+      "versions": {
+        "0.5.9": "df9ac9c58f062b57eb783aa22d399f6a77d154fa455bc7d0eea340c7626872f9",
+        "0.5.10": "9a7caf0b77319a92ad8543802b37b1e81a69795a7e37d23e3c236da75bca0219",
+        "0.5.11": "8ffb3a7db84b517ec7ff1c34a4aa162d691abff8b160bc830ce1cef2481e4015"
+      },
+      "identical_payload_files": 78
+    },
+    "es-ES": {
+      "versions": {
+        "0.5.9": "2f0116d842e9b8a18d86b1b4d304e687ef2316cada78addff2743894bcbd2343",
+        "0.5.10": "de948859d55ff3a007ec949832edfc669c647e1e71dd06c9858fa44ce1e7280f",
+        "0.5.11": "34a49f0967a05d3ebcad1608b9feb17083ffac7ef27fd761b8e4f050f85023d2"
+      },
+      "identical_payload_files": 78
+    },
+    "en-US": {
+      "versions": {
+        "0.5.9": "f8d4f42ba942358180180110932aadf2f772ee7d8544b30a7d6a022b33f61b0d",
+        "0.5.10": "af5d8ba39984cc5704a6eb8e073deb5b96483eb5a5f22a1fb4b7e57d38ae0704",
+        "0.5.11": "05024216005c5d285d5851cf0a82a0f86a0544deaf8cbe49635d979d6d3c7c5f"
+      },
+      "identical_payload_files": 72
+    },
+    "fr-FR": {
+      "versions": {
+        "0.5.10": "29e861c67d62072eb0d0ed542f7bf7c92c343428d0079db11acba5e8e2e3ed8a",
+        "0.5.11": "bbb8122f17df17c7c2b44191ad1b7e06881a9af9ce5a18ea41f9b0277cf95c93"
+      },
+      "identical_payload_files": 243
+    }
+  }
+}
