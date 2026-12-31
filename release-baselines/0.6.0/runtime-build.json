@@ -1,0 +1,34 @@
+{
+  "target": "0.6.0",
+  "base": "0.5.11 public",
+  "base_sha256": "01e3fccb5592895d604ff59e011503e4d0d0e025813c9a0ea88b6f0101be9040",
+  "source": "09c7e4c2de4d3cd3226a608e1e5482b740ed902d",
+  "inherited": {
+    "ppu_recomp_000.cpp.obj": "9dcd59b99dc322cbe9523503098df44f323118a39530880a029fd444696b8bf2",
+    "ppu_recomp_002.cpp.obj": "f1b696808ff472d118fd1a11b75a0d4ac1493ece8e2e3e505c8234f2832eaab0",
+    "ppu_recomp_006.cpp.obj": "57487ef4be164419e984d887427c3e26e3157e9f3c5f3cd86f2219856eedf8ee",
+    "ppu_recomp_010.cpp.obj": "499a0438028aa9873203c6d14d27bbc671b2e5aece65fadbffff0b903b8b7ea3",
+    "ppu_recomp_011.cpp.obj": "7514229d967683d4a3506acf8a9c9f9336ee82a1e0ace85517e556009b6131c1",
+    "ppu_recomp_012.cpp.obj": "e447861100e13da3556a18e6cb1048cbd16235e25882f8c1450e73897eebe38a",
+    "ppu_recomp_013.cpp.obj": "80803167a1e4dc4a08d6acf20811bfdfcfb2b521358c8717e1b8bdc937663289",
+    "command_writer.cpp.obj": "49cd7c9b74326c2a344db1f0947b7532b53381bb8aa6ca0fcaf8b19be3e75d86"
+  },
+  "aim_fix": "f3842a81eec3e87ddb2f3083218d5bfcaba0503107db8ffc0b0873faa63c030f",
+  "laser_fix": {
+    "gun_raise.py": "5b88a3fa8d282b646d209c53d700d14508255839638c70820de22525b9462d2b",
+    "volley.py": "0008ea8583d66d224fbb9db4254cd57551583ca595347a0c5c4c8f066753d55c"
+  },
+  "objects": {
+    "ppu_recomp_001.cpp.obj": "6a0531eb6e637dab392b1898f4939f8fef2d2a76aaef270e5ac50f8b7aea37dc",
+    "ppu_recomp_004.cpp.obj": "c30aef32b22562e45a21a719c6f0e551485a3f9498a3ff5c24ec3cfdc892754d",
+    "ppu_recomp_005.cpp.obj": "f9871486ab3f4085c604dca3ec6327500ab3eec2d73a348dcd24b17900f6db0f",
+    "task_time.cpp.obj": "5557ec3413bb5840a9e6e814e65d32e5d7a733fddb9585ce87148753b0191979",
+    "ppu_recomp_007.cpp.obj": "4e1e07597acaf765844d5175886ac5ab623276f00d7c0ff84fdb243a658f536b",
+    "ppu_fs.cpp.obj": "544a7cdb55737e8cc09e46c7d973e8a084c9171216d256e01ce6c80a00966f36"
+  },
+  "hook": "516bfdde00defca298a53203ee6a11d32faeea5617acfcc85ae08950ed54a504",
+  "exe": "867661a6f10c250ac1c10b031714177ac3f7635dabf530a0b68e79cf7831e042",
+  "version": "0.6.0",
+  "base_source": "2add0b51c81c18ec6128c166e614b6ef42ce2bf5",
+  "source_patch_sha256": "305fbbca6834f14251f702161a3050655d304f5ea446b9c26be71f5048318602"
+}

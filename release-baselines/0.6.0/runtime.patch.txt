@@ -1,0 +1,498 @@
+diff --git a/native/macross30/CMakeLists.txt b/native/macross30/CMakeLists.txt
+index cd3f655..cfe95c2 100644
+--- a/native/macross30/CMakeLists.txt
++++ b/native/macross30/CMakeLists.txt
+@@ -70,6 +70,7 @@ if(NOT RECOMP_SOURCES)
+         "lifted functions and the function table live in those; without them "
+         "there is nothing to run.")
+ endif()
++include("${CMAKE_CURRENT_SOURCE_DIR}/generator_fix.cmake")
+ list(LENGTH RECOMP_SOURCES RECOMP_SOURCE_COUNT)
+ message(STATUS "Lifted sources:  ${RECOMP_SOURCE_COUNT} file(s)")
+ 
+diff --git a/native/macross30/generator_fix.cmake b/native/macross30/generator_fix.cmake
+new file mode 100644
+index 0000000..eb1d3da
+--- /dev/null
++++ b/native/macross30/generator_fix.cmake
+@@ -0,0 +1,15 @@
++# Keep the ISO lift immutable. Regenerate only the affected translation unit.
++set(_lift "${RECOMP_DIR}/ppu_recomp_007.cpp")
++set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_lift}")
++file(READ "${_lift}" _code)
++set(_hook "ctx->lr = 0x00368AD4; func_0079E82C(ctx);")
++string(FIND "${_code}" "${_hook}" _site)
++if(_site LESS 0)
++    message(FATAL_ERROR "BLJS10184 generator hook does not match this lift")
++endif()
++string(REPLACE "${_hook}" "#include \"generator_fix.inl\"\n        ${_hook}" _code "${_code}")
++set(_patched "${CMAKE_CURRENT_BINARY_DIR}/generator_102.cpp")
++file(CONFIGURE OUTPUT "${_patched}" CONTENT "@_code@" @ONLY)
++list(REMOVE_ITEM RECOMP_SOURCES "${_lift}")
++list(APPEND RECOMP_SOURCES "${_patched}")
++unset(_code)
+diff --git a/native/macross30/generator_fix.inl b/native/macross30/generator_fix.inl
+new file mode 100644
+index 0000000..1fc7b30
+--- /dev/null
++++ b/native/macross30/generator_fix.inl
+@@ -0,0 +1,32 @@
++// BLJS10184 1.02, FieldLocGenerator. The 1.00 lift has just written
++// iGeneSetTotal; keep its cooldown, normal spawn count and all other rows.
++{
++    const uint32_t progress = vm_read32(ctx->gpr[2] + 0x1860);
++    const uint32_t bounds = vm_read32(ctx->gpr[2] + 0x1aa0);
++    const uint32_t game = vm_read32(vm_read32(ctx->gpr[2] - 0x4610));
++    if (game && vm_read32(game + 4) == 30 && vm_read32(progress + 8) == 2 &&
++        (int32_t)vm_read32(bounds) >= 4) {
++        const int section = (int32_t)vm_read32(progress + 4);
++        const int first = (int16_t)vm_read16(bounds + 10);
++        const int next = (int16_t)vm_read16(bounds + 12);
++        if (section == first + 2 && section < next) {
++            // Query the actual localized GOP instead of trusting a row ordinal.
++            ppu_context lookup = *ctx;
++            lookup.gpr[1] -= 0x100;
++            const char name[] = "R_LocEnemyGE_DUNGEON_01";
++            lookup.gpr[3] = vm_read32(ctx->gpr[30] + 8);
++            lookup.gpr[4] = lookup.gpr[1] + 0x80;
++            for (unsigned i = 0; i < sizeof(name); ++i)
++                vm_write8(lookup.gpr[4] + i, name[i]);
++            func_00694834(&lookup);
++            DRAIN_TRAMPOLINE(&lookup);
++            if ((int32_t)lookup.gpr[3] >= 0 && (uint32_t)lookup.gpr[3] == (uint32_t)ctx->gpr[28]) {
++                const uint32_t owner = (uint32_t)ctx->gpr[31];
++                const uint32_t state = vm_read32(owner + 0x60);
++                vm_write32(owner + 0x4c, 0x7fffffff);
++                if ((int32_t)vm_read32(state + 8) < 0x7fffffff && !vm_read32(state + 0x14))
++                    vm_write32(state + 0x14, 0x7fffffff);
++            }
++        }
++    }
++}
+diff --git a/native/macross30/task_time.cpp b/native/macross30/task_time.cpp
+index ab25e28..b1807c4 100644
+--- a/native/macross30/task_time.cpp
++++ b/native/macross30/task_time.cpp
+@@ -1,4 +1,6 @@
++#include <algorithm>
+ #include <cstdint>
++#include <cstring>
+ #include <cmath>
+ #include <unordered_map>
+ #include <atomic>
+@@ -26,7 +28,7 @@ extern "C" void macross_task_aged(uint32_t task, uint32_t whole) {
+     const auto at = tasks.find(task);
+     if (at != tasks.end()) at->second.ticks = int(whole);
+ }
+-namespace { thread_local double lag = 0.0; }
++namespace { thread_local double lag = 0.0; thread_local uint64_t pictures = 0; }
+ // Jobs (the AI of all craft) run on a thread of their own, 0047CEAC, which has no frame clock: there k was always 1.
+ // The scheduler publishes the k of each game frame, a job takes it for its whole run. Replaces the archived frame_time.cpp.
+ namespace { std::atomic<float> game_k{1.0f}; thread_local float job_k = -1.0f; }
+@@ -34,8 +36,50 @@ extern "C" void macross_job_begin(void) { job_k = game_k.load(std::memory_order_
+ extern "C" void macross_job_end(void) { job_k = -1.0f; }
+ extern "C" float macross_frame_k(uint64_t thread) { return job_k >= 0.0f ? job_k : static_cast<float>(macross_frame_elapsed_seconds(thread) * 30.0); }
+ extern "C" void macross_task_frame(uint64_t thread, int paused) {
+-    const float k = macross_frame_k(thread);
++    const float k = macross_frame_k(thread); ++pictures;
+     game_k.store(k, std::memory_order_relaxed);
+     lag += 1.0 - (paused ? 0.0 : double(k));
+ }
+ extern "C" uint32_t macross_task_clock(uint32_t frame) { return lag == 0.0 ? frame : frame - uint32_t(int64_t(std::floor(lag + 1e-6))); }
++
++// The laser guns that a craft has to raise before they fire.
++extern "C" void vm_write32(uint64_t address, uint32_t value);
++extern "C" float macross_actor_k(uint64_t thread);
++extern "C" void macross_actor_step_push(uint64_t thread, double elapsed);
++extern "C" void macross_actor_step_pop(uint64_t thread);
++extern "C" int macross_actor_object_timer_ticks(uint64_t thread, uint32_t pc, uint32_t object, uint32_t counter, uint32_t callback);
++extern "C" double macross_actor_object_timer_phase(uint64_t thread, uint32_t pc, uint32_t object, uint32_t counter);
++namespace {
++float number(uint32_t at) { const uint32_t bits = vm_read32(at); float value; std::memcpy(&value, &bits, 4); return value; }
++void number(uint32_t at, float value) { uint32_t bits; std::memcpy(&bits, &value, 4); vm_write32(at, bits); }
++struct Raise { float stored = 0.5f, top = 0.5f, shown = 0.5f; double since = 1.0, k = 1.0; };
++thread_local std::unordered_map<uint32_t, Raise> raises;
++struct Gun { uint32_t count, callback; double part; uint64_t picture; };
++thread_local std::unordered_map<uint32_t, Gun> guns;
++constexpr uint32_t raise_field = 0x4650, gun_step = 0x0021BE90;
++}
++// +0x4650, how far the gun is raised: an attack adds 0.25 on every 30 Hz step and fires from 0.99 on; 00260C1C shows the value and goes half of the way
++// back to 0.5. The attack needs the original's value, eased once from one step to the next: the sixth step reaches 0.99. The pose needs one that
++// goes on with the time of the pictures: to 1 as long as the steps push, back to 0.5 afterwards.
++extern "C" float macross_gun_raise(uint64_t thread, uint32_t craft) {
++    Raise& r = raises[craft]; const double k = macross_actor_k(thread); const float value = number(craft + raise_field);
++    if (value > r.stored + 1e-4f) { r.top = value; r.since = 0.0; }
++    else if (value < r.stored - 1e-4f) r = Raise{};                                             // the game has put it back to 0.5
++    else r.since += std::min(k, r.k);                                                           // some attacks step after this: never count a step that is still due
++    r.k = k; const double steps = std::floor(r.since + 1e-6), goal = steps > 0.0 ? 0.5 : 1.0;            // steps without a push
++    const float now = float(0.5 + (r.top - 0.5) * std::pow(0.5, steps));
++    number(craft + raise_field, now); r.stored = now * 0.5f + 0.25f;                            // as 00260C1C is going to leave it
++    return r.shown = float(goal + (r.shown - goal) * std::pow(0.5, k));
++}
++extern "C" void macross_gun_lower(uint32_t craft) { number(craft + raise_field, number(craft + raise_field) * 0.5f + 0.25f); }
++// 0021BE90, the step of a gun that fires on its own: the callback puts the counter back while it waits for the raised gun and when it fires again. The
++// timer took that for a new action and dropped the part of a step that had gone by, so that every shot came late. Now that part goes on counting.
++extern "C" void macross_gun_resume(uint64_t thread, uint32_t gun, uint32_t count) {
++    const auto at = guns.find(gun); if (at == guns.end()) return;
++    const Gun last = at->second; const uint32_t callback = vm_read32(gun + 0x2C);
++    if (last.count == count || last.callback != callback || last.picture + 1 != pictures || last.part <= 0.0) return;
++    macross_actor_step_push(thread, last.part / 30.0); macross_actor_object_timer_ticks(thread, gun_step, gun, count, callback); macross_actor_step_pop(thread);
++}
++extern "C" void macross_gun_keep(uint64_t thread, uint32_t gun, uint32_t count) {
++    guns[gun] = {count, vm_read32(gun + 0x2C), macross_actor_object_timer_phase(thread, gun_step, gun, count) - count, pictures};
++}
+diff --git a/native/macross30/task_time.h b/native/macross30/task_time.h
+index dbd7177..7b9ffa8 100644
+--- a/native/macross30/task_time.h
++++ b/native/macross30/task_time.h
+@@ -65,6 +65,11 @@ extern "C" uint32_t macross_task_clock(uint32_t frame);
+ extern "C" void macross_task_frame(uint64_t thread, int paused);
+ // whole ticks by which the craft action step 0021BE90 advanced the counter before it calls the action's callback
+ inline thread_local int macross_action_ticks = 1;
++// the laser guns that a craft has to raise (+0x4650) before they fire
++extern "C" float macross_gun_raise(uint64_t thread, uint32_t craft);                   // in 00260C1C: the value for the pose of this picture; +0x4650 keeps the original's
++extern "C" void macross_gun_lower(uint32_t craft);                                     // between two steps of one picture: the easing of 00260C1C
++extern "C" void macross_gun_resume(uint64_t thread, uint32_t gun, uint32_t count);     // before 0021BE90 steps the counter of a gun, and
++extern "C" void macross_gun_keep(uint64_t thread, uint32_t gun, uint32_t count);       // after it: the part of a step is not lost when the callback puts the counter back
+ // a random number r of 006FFDA4/00676610 (0..2^31-1), tested by the caller with "r % n == 0" on every update: the same odds per second
+ inline uint64_t macross_task_roll(uint32_t r, int n) {
+     const float k = macross_task_k(); if (k == 1.0f) return r;
+diff --git a/tools/local_build/aim_fix.py b/tools/local_build/aim_fix.py
+new file mode 100644
+index 0000000..db4a502
+--- /dev/null
++++ b/tools/local_build/aim_fix.py
+@@ -0,0 +1,44 @@
++"""Stabilize the player's held gun pose when building the animation playlist."""
++from hashlib import sha256
++
++CALL = "ctx->lr = 0x00246340; func_001A6384(ctx); DRAIN_TRAMPOLINE(ctx);"
++SAMPLE = """{
++            // The gun action waits at tick 8. Use the nominal next
++            // 30 Hz sample (9), even when several pictures share the same tick.
++            constexpr uint32_t gunClip = 64, recordSize = 40;
++            constexpr uint32_t fullWeight = 0x3f800000u; // 1.0f
++            // A late 30 Hz update can overshoot 10 slightly while still
++            // waiting at tick 8. The action tick disambiguates firing.
++            constexpr uint32_t frame8 = 0x41000000u, frame9 = 0x41100000u, frame11 = 0x41300000u;
++            const uint32_t actor = uint32_t(ctx->gpr[31]);
++            const uint32_t layer = uint32_t(ctx->gpr[3]);
++            uint32_t sample = 0, saved = 0;
++            if (actor == vm_read32(0xB8C500u) &&
++                vm_read32(actor + 0x44E8) == 3 && vm_read32(actor + 0x455C) &&
++                vm_read32(actor + 0x4A28) == 8 &&
++                vm_read32(layer + 4) == gunClip && vm_read32(layer + 12) > gunClip) {
++                const uint32_t records = vm_read32(layer + 16);
++                if (records) {
++                    const uint32_t phase = records + gunClip * recordSize + 4;
++                    const uint32_t bits = vm_read32(phase);
++                    // Only the fully blended hold, never the raise or recoil.
++                    if (vm_read32(phase + 4) == fullWeight &&
++                        bits >= frame8 && bits < frame11) {
++                        sample = phase;
++                        saved = bits;
++                        vm_write32(sample, frame9);
++                    }
++                }
++            }
++            %s
++            // Preserve the simulation clock and all weapon timing.
++            if (sample) vm_write32(sample, saved);
++        }""" % CALL
++
++
++def patch(source):
++    if sha256(source.encode()).hexdigest() != "82ff5d4ba47c446e450bc2bb36506c4129e262d18951b034db6632b6f31ec03b":
++        raise ValueError("Expected the 0.5.11 task_time output for unit 005")
++    if source.count(CALL) != 1:
++        raise ValueError("Unexpected animation playlist call site")
++    return source.replace(CALL, SAMPLE)
+diff --git a/tools/local_build/task_time.py b/tools/local_build/task_time.py
+index 095a3e3..76d19b1 100644
+--- a/tools/local_build/task_time.py
++++ b/tools/local_build/task_time.py
+@@ -1,7 +1,7 @@
+ """Run everything that is not a craft on elapsed time: shots, missiles, explosions, effects, the enemies' AI and lock-on; and the speed of the craft in flight and on the ground.
+ 
+ The scheduler 000CB4DC calls every task once per picture, so whatever moved or counted by a fixed amount per call was twice as fast at 60 FPS.
+-The edits in task_time_edits/ (275 places in 115 functions of eight lifted units) take the elapsed time from native/macross30/task_time.h:
++The edits in task_time_edits/ (282 places in 115 functions of eight lifted units) take the elapsed time from native/macross30/task_time.h:
+ a sum adds a * k, a factor becomes d ^ k, a counter goes on by whole steps of 1/30 s. At 30 FPS every formula is the original one.
+ 
+     python task_time.py FOLDER OUTPUT      # ppu_recomp_NNN.cpp of the 0.5.x games -> the same units with the edits
+@@ -21,9 +21,9 @@ UNITS = {'000': ('8ff0c844d1fe32aa4b7e50eafca3ce199b56c66712aa7cd4910a4695a1ebf7
+          '002': ('c677cd7c8ad494bb26abfd24a37fcc4f704754af7d7fd50a58e9add0f1f6de27',
+                  'a003a50ff3813cc82be04088b515dcb880c30851132ff370c81b4c91037559d7'),
+          '004': ('2d471ef23663f46a218eafeaae28f6569fae991ff83d83d7a0d33dd38b6a2953',
+-                 '8fab5c0934daa1a47baf7ae7782fc325e9e08dc2ba77be2c6429486d9aa01ad5'),
++                 '10529391fff57106f47915093b7bd1e4ca7655c2b0c7f07e688473aa81fd548f'),
+          '005': ('fcbfe1e02b95ab1cd3d8a1c58f7a39bc86e915c067e15402ab7f3e29df0e32c0',
+-                 '6341b04734b923418466a0e88eedf31a42f20a86dc6d1e48aa5ae69c682e072c'),
++                 '82ff5d4ba47c446e450bc2bb36506c4129e262d18951b034db6632b6f31ec03b'),
+          '006': ('205c9d0aaef42b732ca17206a8c8d24501d43b8eee0a83f02cf5bcf24dee59b9',
+                  '1be103164b271f3b7922e5c76b567e10792ef62c16f4f5c9b591a227430e3264'),
+          '010': ('d8d16b8fb303ce054fbca58a6eeb03333f7d981087cbf6db37433fbfa35286ce',
+@@ -65,6 +65,32 @@ def patch_unit(unit, read):
+     text = text[:first] + INCLUDES % ('#include "realtime_step.h"\n' if unit == '010' else '') + text[first:]
+     if sha256(text.encode()).hexdigest() != UNITS[unit][1]:
+         raise ValueError(f'ppu_recomp_{unit}.cpp came out different')
++    # Keep the published timing edits independently verifiable first.
++    if unit == '001':
++        # 000B83A4, camera +C0/+D0. With dt k (in 30 Hz ticks), the
++        # old spring keeps 0.75*k of its velocity. Its transition matrix
++        # has determinant 0.75*k, so long frames (>44.44 ms) amplify
++        # residual catapult shake even after the drive has decayed.
++        # Bound only the four vector steps to one original tick. Keep
++        # RNG cadence, envelope decay, follow and the game clock on real dt.
++        start = text.index('\nvoid func_000B83A4(ppu_context* ctx) {')
++        end = text.index('macross_g2_decay(', start)
++        body = text[start:end]
++        clock = 'const float camera_k = macross_frame_k(ctx->thread_id);'
++        step = 'macross_g2_vector_scale(step, camera_k);'
++        scale = 'if (camera_k != 1.0f) macross_g2_vector_scale(ctx->vr[0], camera_k);'
++        if (body.count(clock), body.count(step), body.count(scale), body.count('if (camera_k != 1.0f) {')) != (1, 1, 3, 1):
++            raise ValueError('unexpected camera shake integrator')
++        body = body.replace(clock, clock + '\n        const float shake_k = camera_k > 1.0f ? 1.0f : camera_k;')
++        for op in (step, scale, 'if (camera_k != 1.0f) {'):
++            body = body.replace(op, op.replace('camera_k', 'shake_k'))
++        return text[:start] + body + text[end:]
++    if unit == '005':
++        if __package__:
++            from .aim_fix import patch
++        else:
++            from aim_fix import patch
++        return patch(text)
+     return text
+ 
+ 
+diff --git a/tools/local_build/task_time_edits/craft_eases.py b/tools/local_build/task_time_edits/craft_eases.py
+index 1f1490f..84bd024 100644
+--- a/tools/local_build/task_time_edits/craft_eases.py
++++ b/tools/local_build/task_time_edits/craft_eases.py
+@@ -1,13 +1,10 @@
+-# Shared by all craft (player and enemies): the arm that aims the gun (+0x4644, +0x4648; 0021ACB4 waits for it before an attack), the raised gun
+-# (+0x4650), the recoil roll (+0x49B4, +0x49B8) and the moving covers of 0x49BC were eased by one step per update.
++# Shared by all craft (player and enemies): the arm that aims the gun (+0x4644, +0x4648; 0021ACB4 waits for it before an attack), the recoil roll
++# (+0x49B4, +0x49B8) and the moving covers of 0x49BC were eased by one step per update. The raised gun (+0x4650) is in gun_raise.py.
+ F,G='func_00296B08','func_00260C1C'
+-_f=lambda d,r,o:'        { uint32_t tmp = vm_read32(ctx->gpr[%d] + 0x%s); float ftmp; memcpy(&ftmp, &tmp, 4); ctx->fpr[%d] = ftmp; }\n'%(r,o,d)
+ K='macross_ease(macross_actor_k(ctx->thread_id), ctx->fpr[%d])'
+ _a='        ctx->fpr[0] = ppu_fp_single(ppu_fmadd_core(ctx->fpr[0], ctx->fpr[29], ctx->fpr[13], 0, 0));\n'
+ E=[('006',F,_a,'        ctx->fpr[0] *= '+K%29+';\n'+_a),
+    ('006',F,'loc_002971CC:\n','loc_002971CC:\n        ctx->fpr[1] = float(ctx->fpr[1] * '+K%29+');\n'),
+-   ('005',G,'loc_0026120C:\n'+_f(0,2,'3BB8')+'        ctx->fpr[12] = ppu_fp_single(ppu_fmadd_core(ctx->fpr[12], ctx->fpr[23], ctx->fpr[0], 0, 0));\n',
+-    'loc_0026120C:\n'+_f(0,2,'3BB8')+'        { const double goal = ctx->fpr[0] / (1.0 - ctx->fpr[23]); ctx->fpr[12] = float(goal + (ctx->fpr[12] - goal) * double(macross_actor_decay(ctx->thread_id, float(ctx->fpr[23])))); }\n'),
+    ('005',G,'loc_002619D0:\n','loc_002619D0:\n        { double part; { uint32_t tmp = vm_read32(ctx->gpr[2] + 0x3878); float ftmp; memcpy(&ftmp, &tmp, 4); part = ftmp; } ctx->fpr[0] = float(ctx->fpr[0] * macross_ease(macross_actor_k(ctx->thread_id), part)); }\n')]
+ _a='        ctx->fpr[0] = ppu_fp_single(ppu_fmul(ctx->fpr[0], ctx->fpr[13]));\n        { uint64_t ea = ctx->gpr[9]; uint32_t sh'
+ E.append(('005',G,_a,'        const float recoil = macross_actor_decay(ctx->thread_id, float(ctx->fpr[13]));\n'.replace('const float recoil','ctx->fpr[13]')+_a))
+diff --git a/tools/local_build/task_time_edits/gun_raise.py b/tools/local_build/task_time_edits/gun_raise.py
+new file mode 100644
+index 0000000..de56054
+--- /dev/null
++++ b/tools/local_build/task_time_edits/gun_raise.py
+@@ -0,0 +1,11 @@
++# The laser guns that a craft has to raise before they fire: 00260C1C shows how far (+0x4650) and eases it by one step per update, the attack adds to it on
++# every 30 Hz step and waits for 0.99. +0x4650 keeps the value of the original's steps, the pose gets one that follows the pictures (task_time.cpp).
++G='func_00260C1C'; R='        { uint32_t tmp = vm_read32(ctx->gpr[%d] + 0x%s); float ftmp; memcpy(&ftmp, &tmp, 4); ctx->fpr[%d] = ftmp; }\n'
++_a='        if (((ctx->cr >> 1) & 1)) goto loc_002615E0;\n'
++E=[('005',G,_a,'        float raise;\n'+_a+'        raise = macross_gun_raise(ctx->thread_id, uint32_t(ctx->gpr[3]));\n')]
++def shown(before,reg,after=''): E.append(('005',G,before+R%(31,'4650',reg)+after,before+f'        ctx->fpr[{reg}] = raise;\n'+after))
++shown('loc_00260D60:\n'+R%(2,'3888',23),0)
++shown('        ctx->lr = 0x002617A4; func_0023422C(ctx); DRAIN_TRAMPOLINE(ctx);\n        /* nop */;\n',13)
++shown('',0,'        ctx->gpr[0] = (int64_t)(int32_t)(0x90);\n'+R%(31,'4644',13))
++_a='        ctx->fpr[0] = ppu_fp_single(ppu_fsub(ctx->fpr[12], ctx->fpr[23]));\n'
++E.append(('005',G,_a,_a.replace('ctx->fpr[12]','double(raise)')))
+diff --git a/tools/local_build/task_time_edits/volley.py b/tools/local_build/task_time_edits/volley.py
+index d9d37c3..b5cd27d 100644
+--- a/tools/local_build/task_time_edits/volley.py
++++ b/tools/local_build/task_time_edits/volley.py
+@@ -1,9 +1,12 @@
+ # Volleys and AI decisions.
+ # 0021BE90 steps the action counter by whole ticks, but its callbacks 0021B140 / 0021C348 compare the counter with the launch point on every
+ # frame: two frames with the same count launched twice. They now run once per tick passed; only the button of the player is read every frame.
++# A callback that puts the counter back keeps the part of a tick that has gone by, and two ticks in one frame ease the raised gun in between.
++# When it has fired, or when the GERWALK's arm is not ready, a callback leaves at once: it must not leave before the ticks of the frame are done.
+ import re
+ N='        ctx->gpr[10] = g1_action_step(ctx->thread_id, uint32_t(ctx->gpr[31]), uint32_t(ctx->gpr[10]));\n'
+-E=[('004','func_0021BE90',N,'        macross_action_ticks = -int32_t(ctx->gpr[10]);\n'+N+'        macross_action_ticks += int32_t(ctx->gpr[10]);\n')]
++A='ctx->thread_id, uint32_t(ctx->gpr[31]), uint32_t(ctx->gpr[10])'
++E=[('004','func_0021BE90',N,f'        macross_gun_resume({A}); macross_action_ticks = -int32_t(ctx->gpr[10]);\n'+N+f'        macross_action_ticks += int32_t(ctx->gpr[10]); macross_gun_keep({A});\n')]
+ def volley(f,call,body,ret):
+     head='        uint64_t _cs_31 = ctx->gpr[31];\n'
+     E.append(('004',f,head,head+'''        int ticks_left = macross_action_ticks - 1;
+@@ -12,9 +15,12 @@ def volley(f,call,body,ret):
+         if (ticks_left > 0) vm_write32(ctx->gpr[3] + 0xC, uint32_t(int32_t(vm_read32(ctx->gpr[3] + 0xC)) - ticks_left));
+ '''))
+     E.append(('004',f,f'loc_{body}:\n',f'loc_{body}:\n        if (ticks_left < 0) goto loc_{ret};\n'))
+-    E.append(('004',f,f'loc_{ret}:\n',f'loc_{ret}:\n        if (ticks_left > 0 && vm_read32(ctx->gpr[31] + 0x2C)) {{ --ticks_left; vm_write32(ctx->gpr[31] + 0xC, vm_read32(ctx->gpr[31] + 0xC) + 1); goto loc_{body}; }}\n'))
++    E.append(('004',f,f'loc_{ret}:\n',f'loc_{ret}:\n        if (ticks_left > 0 && vm_read32(ctx->gpr[31] + 0x2C)) {{ --ticks_left; vm_write32(ctx->gpr[31] + 0xC, vm_read32(ctx->gpr[31] + 0xC) + 1); macross_gun_lower(vm_read32(ctx->gpr[31])); goto loc_{body}; }}\n'))
+ volley('func_0021B140',None,'0021B170','0021B1D4')
+ volley('func_0021C348',None,'0021C370','0021C3D8')
++for f,ret,last in (('func_0021B140','0021B1D4','        vm_write32(ctx->gpr[31] + 0x38, ctx->gpr[9]);\n'),('func_0021C348','0021C3D8','        vm_write16(ctx->gpr[31] + 0x1C, ctx->gpr[9]);\n'),
++                   ('func_0021C348','0021C3D8','        ctx->lr = ctx->gpr[0];\n        vm_write32(ctx->gpr[31] + 0xC, ctx->gpr[9]);\n')):
++    E.append(('004',f,last,last+f'        if (ticks_left > 0) goto loc_{ret};\n'))
+ # AI, on the job thread 0047CEAC: k of the game frame for the whole job
+ J='loc_0047CF10:\n        ctx->gpr[23] = ppu_timebase_now();\n'; K='loc_0047CF48:\n        ctx->gpr[24] = ppu_timebase_now();\n'
+ E.append(('010','func_0047CEAC',J,J+'        macross_job_begin();\n')); E.append(('010','func_0047CEAC',K,K+'        macross_job_end();\n'))
+diff --git a/tools/local_build/test_aim_fix.py b/tools/local_build/test_aim_fix.py
+new file mode 100644
+index 0000000..eca3fad
+--- /dev/null
++++ b/tools/local_build/test_aim_fix.py
+@@ -0,0 +1,64 @@
++"""Compile the injected code with a minimal guest memory fixture.
++
++Run from a compiler shell with Python, passing a disposable output directory.
++"""
++from pathlib import Path
++import argparse
++import os
++import subprocess
++
++if __package__:
++    from .aim_fix import SAMPLE
++else:
++    from aim_fix import SAMPLE
++
++
++SOURCE = """
++#include <cstdint>
++#include <cassert>
++#include <map>
++struct C { uint32_t lr, gpr[32]; };
++std::map<uint32_t,uint32_t> mem;
++uint32_t vm_read32(uint32_t a){ return mem.at(a); }
++void vm_write32(uint32_t a,uint32_t v){mem.at(a)=v;}
++constexpr uint32_t actor=0x10000, layer=0x20000, records=0x30000, pos=records+64*40+4;
++uint32_t observed;
++void func_001A6384(C*){observed=vm_read32(pos);}
++#define DRAIN_TRAMPOLINE(c) ((void)0)
++void render(C* ctx) """ + SAMPLE + """
++int main(){
++    C ctx{}; ctx.gpr[31]=actor; ctx.gpr[3]=layer;
++    const std::map<uint32_t,uint32_t> base{
++        {0xB8C500,actor},{actor+0x44e8,3},{actor+0x455c,7},{actor+0x4a28,8},
++        {layer+4,64},{layer+12,110},{layer+16,records},{pos+4,0x3f800000},{pos,0x41080000}};
++    auto run=[&](uint32_t key,uint32_t value,bool fix){
++        mem=base; mem[key]=value; auto before=mem; observed=0;
++        render(&ctx);
++        assert(mem==before);
++        assert(observed==(fix?0x41100000:mem.at(pos)));
++    };
++    run(pos,0x41080000,true); run(pos,0x41180000,true);
++    run(pos,0x41000000,true); run(pos,0x41208000,true); run(pos,0x41300000,false); run(pos,0x40ffffff,false);
++    run(0xB8C500,42,false); run(actor+0x44e8,1,false); run(actor+0x455c,0,false);
++    run(actor+0x4a28,9,false); run(layer+4,62,false); run(layer+12,64,false);
++    run(layer+16,0,false); run(pos+4,0x3f000000,false);
++}
++"""
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("output", type=Path)
++    parser.add_argument("--compiler", default="clang-cl" if os.name == "nt" else "c++")
++    args = parser.parse_args()
++    folder = args.output.resolve()
++    folder.mkdir(parents=True, exist_ok=True)
++    (folder / "contract.cpp").write_text(SOURCE)
++    if Path(args.compiler).stem in ("cl", "clang-cl"):
++        flags = ["/nologo", "/std:c++20", "/EHsc", "contract.cpp"]
++    else:
++        flags = ["-std=c++20", "contract.cpp", "-o", "contract"]
++    subprocess.run([args.compiler, *flags], cwd=folder, check=True)
++    binary = folder / ("contract.exe" if os.name == "nt" else "contract")
++    subprocess.run([binary], cwd=folder, check=True)
++    print("14 guard and restoration checks passed")
+diff --git a/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp b/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp
+index e7db26a..a8a5d0b 100644
+--- a/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp
++++ b/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp
+@@ -152,6 +152,13 @@ static void host_path(char* out, size_t cap, const char* guest)
+      * /dev_hdd0/game/<title>/), mirroring the PS3/RPCS3 layout: base data on
+      * /dev_bdvd (disc), update data on /dev_hdd0. Set PS3_HDD0_ROOT to the host
+      * dir that /dev_hdd0 maps into (the one containing game/<title>/). */
++    /* Language selection changes installed game assets, never saves/home. */
++    const char* hdd0_game_root = getenv("PS3_HDD0_GAME_ROOT");
++    if (hdd0_game_root && *hdd0_game_root && strncmp(guest, "/dev_hdd0/game/", 15) == 0) {
++        snprintf(out, cap, "%s/%s", hdd0_game_root, guest + 15);
++        for (char* p = out; *p; p++) if (*p == '\\') *p = '/';
++        return;
++    }
+     static const char* hdd0_root = nullptr; static int hdd0_init = 0;
+     if (!hdd0_init) { hdd0_root = getenv("PS3_HDD0_ROOT"); hdd0_init = 1; }
+     if (hdd0_root && strncmp(guest, "/dev_hdd0/", 10) == 0) {
+@@ -238,6 +245,56 @@ static int fd_alloc_dir(DIR* d)
+ }
+ 
+ /* ---- handlers ---- */
++#ifdef _WIN32
++// The game opens installed packs through USRDIR//data. Ignore redundant
++// separators only in this comparison, leaving host paths and writes intact.
++static bool m30_view_directory(const char* path, const char* end, const char* src)
++{
++    while (end > path && end[-1] == '/') --end;
++    while (path < end) {
++        if (*path == '/') {
++            if (*src != '/') return false;
++            do { ++path; } while (path < end && *path == '/');
++            do { ++src; } while (*src == '/');
++        } else {
++            const char* start = path;
++            while (path < end && *path != '/') ++path;
++            const size_t n = size_t(path - start);
++            if (_strnicmp(start, src, n)) return false;
++            src += n;
++        }
++    }
++    return !*src;
++}
++#endif
++
++// Launcher-created, per-session read views. Never redirect a write or a save.
++static void m30_read_view(char* path, size_t cap)
++{
++#ifdef _WIN32
++    const char* view = getenv("M30_RESOURCE_VIEW");
++    if (!view || !*view) return;
++    const char* base = strrchr(path, '/');
++    if (!base) return;
++    const bool music = !_stricmp(base, "/bgm036.at3");
++    if (!music && _stricmp(base, "/pack.idx") && _stricmp(base, "/init.dat")) return;
++    for (unsigned i = 0; i < 32; ++i) {
++        char key[40], dest[1100];
++        snprintf(key, sizeof key, "M30_RESOURCE_SOURCE_%u", i);
++        const char* src = getenv(key);
++        if (!src) break;
++        if (!m30_view_directory(path, base, src)) continue;
++        int n = snprintf(dest, sizeof dest, "%s/%u%s", view, i, base);
++        fs_stat64_t st;
++        if (n > 0 && (size_t)n < cap && (size_t)n < sizeof dest && !FS_STAT64(dest, &st)) {
++            if (getenv("PS3_FSLOG")) fprintf(stderr, "[ps3-update] view=%u file=%s size=%lld\n", i, base, (long long)st.st_size);
++            memcpy(path, dest, (size_t)n + 1);
++        }
++        break;
++    }
++#endif
++}
++
+ static void cellFsOpen(ppu_context* ctx)
+ {
+     char gpath[1024], hpath[1100];
+@@ -245,6 +302,8 @@ static void cellFsOpen(ppu_context* ctx)
+     uint32_t flags  = (uint32_t)ctx->gpr[4];
+     uint32_t fd_ptr = (uint32_t)ctx->gpr[5];
+     host_path(hpath, sizeof hpath, gpath);
++    if (!(flags & (3 | CELL_FS_O_CREAT | CELL_FS_O_TRUNC | CELL_FS_O_APPEND)))
++        m30_read_view(hpath, sizeof hpath);
+ 
+     /* NPDRM: see the note in sys_fs.c -- an EDAT is decrypted once into a cache
+      * file and that is opened in its place. */
+@@ -635,6 +694,7 @@ static void cellFsStat(ppu_context* ctx)
+     guest_strcpy(gpath, (uint32_t)ctx->gpr[3], sizeof gpath);
+     uint32_t sb = (uint32_t)ctx->gpr[4];
+     host_path(hpath, sizeof hpath, gpath);
++    m30_read_view(hpath, sizeof hpath);
+     fs_stat64_t st;
+     if (FS_STAT64(hpath, &st) != 0) {
+         if (getenv("PS3_FSLOG")) fprintf(stderr, "[fs] stat '%s' -> ENOENT\n", gpath);
