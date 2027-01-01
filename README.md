@@ -4,9 +4,9 @@
 
 720p~4K · 게임 0.4.0 최대 프레임 설정: 30 / 60 / 무제한.
 
-**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.2/Macross30-launcher-0.4.2.zip)**
+**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.3/Macross30-launcher-0.4.3.zip)**
 
-게임 / Game **0.6.0** · 런처 / Launcher **0.4.2**
+게임 / Game **0.6.0** · 런처 / Launcher **0.4.3**
 
 **[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/v0.6.0) · [Discord](https://discord.gg/WqaaJ6hTmY)
 
@@ -64,3 +64,10 @@ The v0.3.9 tag preserves the frozen language-loader, launcher, installer and too
 - 게임 0.6.0 이상에서 수류탄과 설치 폭탄의 공격력 데이터와 일부 설계도 표기를 자동으로 보정합니다. PKG가 없어도 적용됩니다.
 - 게임 파일 관리의 **PS3 업데이트 리소스**에서 PC에 보관한 일본판 BLJS10184 1.01 PKG를 선택하세요. 기체 모션, 기체 모델, 초상화, 효과음, BGM 036 반복 재생 중 원하는 항목을 고르고 **선택 적용**을 누르면 다음 실행부터 반영됩니다.
 - **원본 복원**으로 선택한 리소스를 해제해도 기능 수정은 유지됩니다. 런처는 원본 PKG를 제공하거나 다운로드하지 않습니다.
+
+## 설치 오류 수정
+
+- SD 카드와 USB 드라이브(exFAT)에 설치할 때 실패하던 문제를 고쳤습니다.
+- 런처가 있는 폴더나 경로가 긴 폴더에 설치할 때 실패하던 문제를 고쳤습니다.
+- 설치에 실패하면 원인을 표시하고, 빈 공간이 부족하면 설치 전에 알려 줍니다.
+- 수류탄과 설치 폭탄의 공격력 보정이 전투에 적용되지 않던 문제를 고쳤습니다.

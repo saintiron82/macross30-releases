@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-31T18:15:59.309822+00:00",
+  "updated_at": "2027-01-01T03:52:07.231325+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -13,7 +13,7 @@
       "version": "0.6.0"
     },
     "launcher": {
-      "version": "0.4.2"
+      "version": "0.4.3"
     },
     "language_packs": {
       "ko-KR": {
@@ -59,6 +59,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "launcher-0.4.3",
+      "component": "launcher",
+      "version": "0.4.3",
+      "title": {
+        "ko": "설치 오류 수정",
+        "en": "Installation fixes"
+      },
+      "body": {
+        "ko": "- SD 카드와 USB 드라이브(exFAT)에 설치할 때 실패하던 문제를 고쳤습니다.\n- 런처가 있는 폴더나 경로가 긴 폴더에 설치할 때 실패하던 문제를 고쳤습니다.\n- 설치에 실패하면 원인을 표시하고, 빈 공간이 부족하면 설치 전에 알려 줍니다.\n- 수류탄과 설치 폭탄의 공격력 보정이 전투에 적용되지 않던 문제를 고쳤습니다.",
+        "en": "- Fixed installation failing on SD cards and USB drives (exFAT).\n- Fixed installation failing in the launcher's own folder and in folders with long paths.\n- A failed installation now shows the cause, and missing disk space is reported before it starts.\n- Fixed the grenade and planted bomb attack corrections not applying in battle."
+      }
+    },
     {
       "id": "launcher-0.4.2",
       "component": "launcher",

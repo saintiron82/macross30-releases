@@ -1,0 +1,2363 @@
+diff --git a/tools/launcher-python/Bridge.cs b/tools/launcher-python/Bridge.cs
+index e0307cf..d545f19 100644
+--- a/tools/launcher-python/Bridge.cs
++++ b/tools/launcher-python/Bridge.cs
+@@ -7,6 +7,7 @@ using MacrossLauncher;
+ public class BridgeProgram {
+     static object Execute(Dictionary<string,object> r) {
+         string op=Packages.Text(r,"op"),root=Path.GetFullPath(Packages.Text(r,"root"));
++        if(r.ContainsKey("ui"))UiText.Language=UiText.Normalize(Packages.Text(r,"ui")); // not that of Windows
+         string locale=r.ContainsKey("locale")?Packages.Text(r,"locale"):"ja-JP";
+         if(Array.IndexOf(GameLanguage.Codes,locale)<0)throw new InvalidDataException("Unsupported play language");
+         var manifest=r.ContainsKey("manifest")&&r["manifest"]!=null?Packages.Object(r["manifest"]):null;
+diff --git a/tools/launcher-python/USAGE.txt b/tools/launcher-python/USAGE.txt
+index ceb43ae..f97f80d 100644
+--- a/tools/launcher-python/USAGE.txt
++++ b/tools/launcher-python/USAGE.txt
+@@ -1,4 +1,8 @@
+-Macross 30 Launcher 0.3.14
++Macross 30 Launcher 0.4.3
++
++설치에는 빈 공간 25 GB가 필요합니다. SD 카드와 USB 드라이브(exFAT)에도 설치할 수 있고, 설치 폴더의 경로는 130자까지 쓸 수 있습니다.
++The installation needs 25 GB of free space. SD cards and USB drives (exFAT) work too, and the path of the installation folder can have up to 130 characters.
++インストールには 25 GB の空き容量が必要です。SDカードやUSBドライブ（exFAT）も使えます。インストールフォルダーのパスは130文字までです。
+ 
+ 실행 버전 선택에서 이 PC에 보관된 게임을 고를 수 있습니다. 필요한 파일이 있으면 다운로드 없이 전환합니다.
+ Choose game version lets you switch between releases kept on this PC. Prepared versions use local files.
+diff --git a/tools/launcher-python/app.py b/tools/launcher-python/app.py
+index 53a839b..8e14055 100644
+--- a/tools/launcher-python/app.py
++++ b/tools/launcher-python/app.py
+@@ -42,6 +42,15 @@ def has_keyboard_focus(widget):
+         return False
+ 
+ 
++# The helper names a version that it does not know in Korean, whatever the language of the window is.
++UNKNOWN_VERSIONS = {'': 'missing', '설치 안 됨': 'missing', '이전 배포본': 'legacyInstall'}
++
++
++def installed_text(words, installed):
++    version = installed.get('installed_version') or ''
++    return words[UNKNOWN_VERSIONS[version]] if version in UNKNOWN_VERSIONS else version
++
++
+ class RoundedButton(tk.Canvas):
+     def __init__(self, parent, command):
+         super().__init__(parent, width=226, height=48, bg=BG, highlightthickness=0, cursor='hand2', takefocus=1)
+@@ -462,7 +471,7 @@ class Launcher(tk.Tk):
+         self.ui_caption.configure(text=w['ui'])
+         caption = w['launchVersion']
+         self.target_version.configure(text=self.next_game() or w['unknown'])
+-        current = installed.get('installed_version') or w['missing']
++        current = installed_text(w, installed)
+         details = [w['installedGame'].format(version=current)]
+         if not self.backend.workspace_root:
+             mode = w['autoMode'] if config.get('game_release','latest')=='latest' else w['pinnedMode']
+@@ -531,12 +540,15 @@ class Launcher(tk.Tk):
+             self.steps_frame.pack_forget()
+         for index, item in enumerate(self.steps):
+             item.configure(text=w['steps'][index], fg=GOLD if self.stage == index+1 else DIM)
++        self.fit_content()
+         if self.error:
+             self.error_box.pack(fill='x', pady=(10, 0))
+             self.error_box.configure(state='normal')
+             self.error_box.delete('1.0', 'end')
+             self.error_box.insert('end', self.error)
+             self.error_box.configure(state='disabled')
++            self.update_idletasks()         # the width decides where the lines break
++            self.error_box.configure(height=min(6, 1+int(self.tk.call(self.error_box, 'count', '-displaylines', '1.0', 'end-1c') or 0)))
+         else:
+             self.error_box.pack_forget()
+         self.discord.configure(text=w['discord'])
+@@ -554,6 +566,10 @@ class Launcher(tk.Tk):
+         self.draw_hero()
+         if getattr(self,'iso_window',None) and self.iso_window.winfo_exists():self.render_iso_window()
+ 
++    def fit_content(self):
++        # A failure needs the room more than the notices below it.
++        self.content.configure(height=2 if self.error else 7 if self.tab == 'patch_notes' else 4)
++
+     def render_content(self):
+         w, status = self.words(), self.state['status'] or {}
+         patch_list = self.tab == 'patch_notes'
+@@ -580,7 +596,8 @@ class Launcher(tk.Tk):
+             self.version_filter.pack(side='right', padx=(12, 0))
+         else:
+             self.version_filter.pack_forget()
+-        self.content.configure(height=7 if patch_list else 4, state='normal', cursor='arrow')
++        self.fit_content()
++        self.content.configure(state='normal', cursor='arrow')
+         self.content.delete('1.0', 'end')
+         entries = rows if patch_list else status.get('announcements', [])
+         for index, row in enumerate(entries):
+@@ -611,6 +628,7 @@ class Launcher(tk.Tk):
+             try:
+                 callback()
+             except Exception as error:
++                self.backend.record_failure(error)
+                 self.events.put({'type': 'failure', 'detail': str(error)})
+             finally:
+                 # Completion must survive a failing snapshot as well.
+@@ -1344,10 +1362,13 @@ class Launcher(tk.Tk):
+             self.geometry('900x620')
+             self.update()
+             self.state['busy'] = True
+-            for error in ('', 'Example installation error'):
++            failure = ('Exception calling "Run" with "8" argument(s): "CreateHardLink failed (1): '
++                       + 'D:\\Macross30-launcher-0.4.2\\.m30-update\\p'*4 + '"\nLanguage data preparation failed')
++            for error in ('', 'Example installation error', failure):
+                 self.error = error
+                 self.render()
+                 self.update()
++                assert not error or self.error_box.yview() == (0, 1)     # the whole reason can be read
+                 assert self.content.winfo_ismapped() and self.content.winfo_height() > 20
+                 assert self.logs_button.winfo_ismapped()
+             self.state['busy'] = False
+diff --git a/tools/launcher-python/assets/bundle-version.txt b/tools/launcher-python/assets/bundle-version.txt
+index f7abe27..70d5b25 100644
+--- a/tools/launcher-python/assets/bundle-version.txt
++++ b/tools/launcher-python/assets/bundle-version.txt
+@@ -1 +1 @@
+-0.4.2
+\ No newline at end of file
++0.4.3
+\ No newline at end of file
+diff --git a/tools/launcher-python/assets/patch-notes.json b/tools/launcher-python/assets/patch-notes.json
+index 4a7bd9e..5d1b239 100644
+--- a/tools/launcher-python/assets/patch-notes.json
++++ b/tools/launcher-python/assets/patch-notes.json
+@@ -1,4 +1,19 @@
+ [
++  {
++    "id": "launcher-0.4.3",
++    "component": "launcher",
++    "version": "0.4.3",
++    "title": {
++      "ko": "런처 0.4.3 · 설치 오류 수정",
++      "en": "Launcher 0.4.3 · Installation fixes",
++      "ja": "ランチャー 0.4.3 · インストールエラーの修正"
++    },
++    "body": {
++      "ko": "- SD 카드와 USB 드라이브(exFAT)에 설치할 때 실패하던 문제를 고쳤습니다.\n- 런처가 있는 폴더나 경로가 긴 폴더에 설치할 때 실패하던 문제를 고쳤습니다.\n- 설치에 실패하면 원인을 표시하고, 빈 공간이 부족하면 설치 전에 알려 줍니다.\n- 수류탄과 설치 폭탄의 공격력 보정이 전투에 적용되지 않던 문제를 고쳤습니다.",
++      "en": "- Fixed installation failing on SD cards and USB drives (exFAT).\n- Fixed installation failing in the launcher's own folder and in folders with long paths.\n- A failed installation now shows the cause, and missing disk space is reported before it starts.\n- Fixed the grenade and planted bomb attack corrections not applying in battle.",
++      "ja": "- SDカードやUSBドライブ（exFAT）へのインストールに失敗する問題を修正しました。\n- ランチャーと同じフォルダーや、パスの長いフォルダーへのインストールに失敗する問題を修正しました。\n- インストールに失敗したときに原因を表示し、空き容量が足りない場合は開始前に知らせます。\n- 手榴弾と設置爆弾の攻撃力の補正が戦闘に反映されない問題を修正しました。"
++    }
++  },
+   {
+     "id": "launcher-0.3.13",
+     "component": "launcher",
+diff --git a/tools/launcher-python/backend.py b/tools/launcher-python/backend.py
+index 751a541..ce35081 100644
+--- a/tools/launcher-python/backend.py
++++ b/tools/launcher-python/backend.py
+@@ -1,4 +1,5 @@
+ """Native launcher operations; the Tk thread only receives data/events."""
++import collections
+ import copy
+ from contextlib import contextmanager, ExitStack
+ import ctypes
+@@ -14,16 +15,19 @@ import sys
+ import tempfile
+ import time
+ import threading
++import traceback
+ import urllib.error
+ import urllib.request
+ import uuid
+ import zipfile
+ import disc_identity
+ import graphics_prep
++import installer_log
+ import launch_options
+ import network_tls
+ import release_selection
+ import local_versions
++import storage
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'local_build'))
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'play'))
+ import aircraft_hd
+@@ -32,7 +36,7 @@ from pack_registry import matches_digest
+ BASE = 'https://github.com/saintiron82/macross30-releases/releases/latest/download/'
+ METADATA_BASE = 'https://raw.githubusercontent.com/saintiron82/macross30-releases/main/channels/stable/'
+ LOCALES = ('ko-KR', 'en-US', 'ja-JP')
+-VERSION = '0.4.2'
++VERSION = '0.4.3'
+ REPORT_ENDPOINT = 'https://macross30-log-relay.saintiron82.workers.dev'
+ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+ EXTERNAL_PROCESS_LOCK = threading.Lock()
+@@ -144,6 +148,7 @@ class Backend:
+         self.status = None
+         self.stale = True
+         self.checked_at = None
++        self.outer = None               # the backend for which this one prepares an installation in a work folder
+         self.last_log = None
+         self.logs = []
+         self.config = {'folder': str(Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'Macross30'),
+@@ -183,8 +188,8 @@ class Backend:
+         self.emit(copy.deepcopy({'type': kind, **data}))
+ 
+     def message(self, key, **data):
+-        self.logs.append(time.strftime('%H:%M:%S') + ' ' + key + ' ' + str(data))
+-        self.logs = self.logs[-1500:]
++        owner = self.outer or self
++        owner.logs = [*owner.logs, time.strftime('%H:%M:%S') + ' ' + key + ' ' + str(data)][-1500:]
+         self.event('progress', key=key, **data)
+ 
+     def save(self):
+@@ -256,11 +261,43 @@ class Backend:
+             self.bridge('stopped')
+             save()
+ 
++    def record_failure(self, error):
++        """Keep the failure with the messages before it. The next start of the launcher no longer has them."""
++        self.logs = [*self.logs, *''.join(traceback.format_exception(error)).splitlines()][-1500:]
++        try:
++            folder = child(self.config_path.parent, 'logs')
++            folder.mkdir(parents=True, exist_ok=True)
++            (folder/'launcher.log').write_text('\n'.join(self.logs), encoding='utf-8')
++        except OSError as problem:
++            print('Launcher log not written:', problem, file=sys.stderr)
++
++    def add_launcher_logs(self, archive):
++        """Add the logs of the launcher to a ZIP, without the names of the player's folders."""
++        from report_client import redact
++        root = Path(self.config['folder'])
++        info = dict(launcher_version=VERSION, game_version=self.installed.get('installed_version'),
++                    release=(self.manifest or {}).get('version'), game_language=self.config['game_language'],
++                    windows='%d.%d.%d' % sys.getwindowsversion()[:3], folder_letters=len(str(root)))
++        try:
++            info.update(file_system=storage.file_system(root), free_gb=round(storage.free(root)/1e9, 1))
++        except OSError as error:
++            info['drive_error'] = str(error)
++        with zipfile.ZipFile(archive, 'a', zipfile.ZIP_DEFLATED) as output:
++            output.writestr('launcher/report-info.json', json.dumps(info, indent=2))
++            for path in sorted(child(self.config_path.parent, 'logs').glob('*.log')):
++                output.writestr('launcher/'+path.name, redact(path.read_text(encoding='utf-8', errors='replace'), root))
++
+     def export_game_logs(self, save_directory=None):
+         root = Path(self.config['folder'])
+         collector = root / 'tools/collect-logs.ps1'
+         if not collector.is_file():
+-            raise FileNotFoundError(str(collector))
++            # Nothing is installed: what the launcher noted is all there is, and the most important after a failed installation.
++            reports = child(self.config_path.parent, 'bug-reports')
++            reports.mkdir(parents=True, exist_ok=True)
++            archive = reports/time.strftime('Macross30-launcher-logs-%Y%m%d-%H%M%S.zip')
++            self.add_launcher_logs(archive)
++            os.startfile(str(reports))
++            return archive
+         command = [str(Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+                    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(collector), '-NoOpen']
+         if save_directory:
+@@ -278,6 +315,7 @@ class Backend:
+             raise RuntimeError(output.decode('utf-8', errors='replace'))
+         reports = root / 'bug-reports'
+         archive = max(reports.glob('Macross30-logs-*.zip'), key=lambda p: p.stat().st_mtime_ns)
++        self.add_launcher_logs(archive)
+         self.logs.append('Bug report ZIP: ' + str(archive))
+         os.startfile(str(reports))
+         return archive
+@@ -347,7 +385,7 @@ class Backend:
+         locale = self.config['game_language']
+         if not self.workspace_root and (locale not in LOCALES or self.portable_target(locale)):
+             locale = 'en-US'
+-        request = {'op': operation, 'root': self.config['folder'], 'locale': locale, **extra}
++        request = {'op': operation, 'root': self.config['folder'], 'locale': locale, 'ui': self.config['ui_language'], **extra}
+         with tempfile.TemporaryDirectory(prefix='macross-request-') as work:
+             path = Path(work) / 'request.json'
+             path.write_text(json.dumps(request), encoding='utf-8')
+@@ -848,22 +886,28 @@ class Backend:
+         args += ['-Iso', prepared_iso]
+         if not language_only:
+             args += ['-Program', str(program), '-ReleaseVersion', self.manifest['version']]
+-        logs = child(root, 'play')
+-        logs.mkdir(parents=True, exist_ok=True)
+-        self.last_log = child(logs, 'language-' + self.config['game_language'] + '.log' if language_only else 'game-prepare.log')
+         self.message('languageInstall' if language_only else 'originalPrepare', stage=2 if language_only else 1)
+-        tail = ''
+-        with self.last_log.open('w', encoding='utf-8') as output:
+-            process = external_popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+-                                       cwd=str(program), text=True, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
+-            for line in process.stdout:
+-                output.write(line)
+-                output.flush()
+-                tail = (tail + line)[-12000:]
+-                if line.startswith(('BOOT_', 'LOCAL_')) or re.match(r'^\[\d+/\d+\]', line):
+-                    self.event('install-line', line=line.strip(), language_only=language_only)
+-            if process.wait():
+-                raise RuntimeError(tail)
++        self.run_logged(args, 'language-' + self.config['game_language'] + '.log' if language_only else 'game-prepare.log', language_only, cwd=str(program))
++
++    def run_logged(self, args, log, language_only, **options):
++        """Run an installer: show its progress, keep all of its output and tell the reason when it fails."""
++        owner = self.outer or self
++        # Outside the installation: a failed first one is removed with everything that it made.
++        logs = child(owner.config_path.parent, 'logs')
++        logs.mkdir(parents=True, exist_ok=True)
++        owner.last_log = child(logs, log)
++        recent = collections.deque(maxlen=400)
++        with owner.last_log.open('w', encoding='utf-8') as output:
++            with external_popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
++                                creationflags=NO_WINDOW, **options) as process:
++                for line in installer_log.lines(process.stdout):
++                    output.write(line+'\n')
++                    output.flush()
++                    recent.append(line)
++                    if installer_log.PROGRESS.match(line):
++                        self.event('install-line', line=line.strip(), language_only=language_only)
++            if process.returncode:
++                raise RuntimeError(installer_log.reason(list(recent)))
+ 
+     def open_local_options(self):
+         if not self.workspace_root:raise RuntimeError('Local workspace required')
+@@ -1004,6 +1048,23 @@ class Backend:
+         sources = (self.manifest or {}).get('features', {}).get('runtime_only_update_from', ())
+         return state.get('installed_version') in sources
+ 
++    def require_place(self, root):
++        """Tell before the long work when a complete game cannot be made in this folder."""
++        import iso_service
++        from i18n import TEXT
++        words = TEXT[self.config['ui_language']]
++        length = len(str(Path(root).absolute()))
++        if length > storage.LONGEST_DIRECT_ROOT:
++            raise ValueError(words['folderTooLong'].format(length=length, limit=storage.LONGEST_DIRECT_ROOT))
++        need, free, iso = storage.ROOM, storage.free(root), Path(self.config.get('iso') or 'none')
++        try:
++            if iso.is_file() and not iso_service.inspect(iso)['installer_header_supported']:
++                need += iso.stat().st_size          # its decrypted copy
++        except (OSError, ValueError):
++            pass                                    # the check of the disc image tells it
++        if free < need:
++            raise ValueError(words['noRoom'].format(need=need / 2**30, free=free * 10 // 2**30 / 10))
++
+     def require_runtime_update_layout(self, state):
+         if self.runtime_only_update(state):
+             from i18n import TEXT
+@@ -1068,12 +1129,18 @@ class Backend:
+                 return True
+         if not fresh:
+             self.require_runtime_update_layout(state)
+-        if not staged.play(prepare_only=True):
+-            return False
+-        if staged.config.get('iso') != self.config.get('iso'):
+-            self.config['iso'] = staged.config['iso']
+-            self.save()
+-        compact_install.consume_preparation(txn)
++            self.require_place(root)
++        if not storage.further_names(root, txn):
++            import direct_install
++            if not direct_install.install(self, staged, root, txn, locale):
++                return False
++        else:
++            if not staged.play(prepare_only=True):
++                return False
++            if staged.config.get('iso') != self.config.get('iso'):
++                self.config['iso'] = staged.config['iso']
++                self.save()
++            compact_install.consume_preparation(txn)
+         verified = compact_install.status(txn/'next', self.manifest, locale)
+         if verified['runtime_status'] != 2 or verified['language_status'] != 2:
+             raise ValueError('Prepared release does not match the selected game and language')
+@@ -1089,6 +1156,9 @@ class Backend:
+         self.event('state', state=self.snapshot())
+         verification = ExitStack()
+         try:
++            if fresh:
++                self.original_iso_for_play()        # an encrypted one needs more space
++                self.require_place(root)
+             disc = verification.enter_context(self.verified_original()) if fresh or not prepare_only else None
+             with portable_locale.stopped(root):
+                 compact_install.recover_update(root)
+@@ -1103,6 +1173,7 @@ class Backend:
+                     try:
+                         staged = Backend(self.bridge_path, txn/'settings.json', self.emit,
+                                          self.confirm, self.choose_iso, self.opener, channel_dir=self.channel_dir)
++                        staged.outer = self
+                         staged.config = dict(self.config, folder=str(txn/'p'))
+                         staged.disc_cache_source = root
+                         staged.iso_hash_cache = self.iso_hash_cache.copy()
+@@ -1160,6 +1231,13 @@ class Backend:
+             if child(root,'.local-build/retained-languages/'+language+'/pending.json').is_file():
+                 import portable_locale
+                 with portable_locale.stopped(root):local_versions.recover(root,language)
++        if not self.manifest:
++            self.check()        # the release tells whether the language needs a text pack
++        if root.is_dir() and not storage.hard_links(root):
++            state = self.inspect()
++            if not state['core_ready'] or state['language_status'] != 2:    # the program alone needs no links
++                from i18n import TEXT
++                raise ValueError(TEXT[self.config['ui_language']]['oldInstallNoLinks'])
+         if self.portable_target():return self.play_portable(prepare_only=True) if prepare_only else self.play_portable()
+         if self.busy or self.running:
+             return
+diff --git a/tools/launcher-python/build.ps1 b/tools/launcher-python/build.ps1
+index 3250d20..6d80854 100644
+--- a/tools/launcher-python/build.ps1
++++ b/tools/launcher-python/build.ps1
+@@ -1,4 +1,4 @@
+-param([string]$Output=(Join-Path $PSScriptRoot '../../build/releases/launcher-0.4.2/local'),[string]$HeroPath=(Join-Path $PSScriptRoot 'artwork/interstellar-v1.png'),[string]$ManifestPath=(Join-Path $PSScriptRoot 'assets/preview-manifest.json'),[string]$StatusPath=(Join-Path $PSScriptRoot '../dist/content/STATUS.json'))
++param([string]$Output=(Join-Path $PSScriptRoot '../../build/releases/launcher-0.4.3/local'),[string]$HeroPath=(Join-Path $PSScriptRoot 'artwork/interstellar-v1.png'),[string]$ManifestPath=(Join-Path $PSScriptRoot 'assets/preview-manifest.json'),[string]$StatusPath=(Join-Path $PSScriptRoot '../dist/content/STATUS.json'))
+ $ErrorActionPreference='Stop'
+ $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+ $python=Join-Path $repo '.tools/launcher-python-venv/Scripts/python.exe'
+diff --git a/tools/launcher-python/compact_install.py b/tools/launcher-python/compact_install.py
+index 27859c4..27368b9 100644
+--- a/tools/launcher-python/compact_install.py
++++ b/tools/launcher-python/compact_install.py
+@@ -21,6 +21,9 @@ MANAGED = ('bin', 'tools', 'firmware', 'data/disc', 'data/hdd0/game', 'data/text
+            'data/expected-version.txt', 'data/installed-version.txt', 'CollectLogs.cmd',
+            'THIRD-PARTY-NOTICES.txt', 'Macross30.cmd', 'release-profile.json',
+            '.local-build/game-language.txt', '.local-build/active-locale.json', ORIGINAL)
++# What an installation of either kind lays into its folder. Everything else there belongs to the player.
++INSTALLED = ('bin', 'data', 'firmware', 'localization', 'native', 'tools', 'release-profile.json', 'Macross30.cmd',
++             'CollectLogs.cmd', 'THIRD-PARTY-NOTICES.txt')
+ UPDATE_OWNER = b'Macross30 compact update v1'
+ EXE = 'bin/Macross30Recompiled.exe'
+ GUARD = 'bin/assets/locale-base.json'
+@@ -289,19 +292,14 @@ def patch_runtime(root, txn, archive, manifest, record, keep_text=False):
+ 
+ 
+ def new_install(root):
+-    if not root.exists():
+-        return True
+-    for item in root.iterdir():
+-        item = safe(root, item.name)
+-        if item.is_file() and re.fullmatch(r'Macross30Launcher(?:-[\d.]+)?\.exe',item.name,re.I):
+-            continue
+-        if item.name == '.local-build' and item.is_dir() and all(
+-                p.name == 'release-metadata' for p in item.iterdir()):
+-            continue
+-        if item.name == 'play' and item.is_dir() and all(
+-                p.name in ('settings.ini','keymap.ini','padmap.ini','runner.lock') and p.is_file() for p in item.iterdir()):
+-            continue
++    """Is there no installation yet, not even a started one? The launcher, its USAGE.txt and other files of the player do not matter."""
++    if any(safe(root, name).exists() for name in INSTALLED):
+         return False
++    for name, before in (('.local-build', ('release-metadata',)),
++                         ('play', ('settings.ini','keymap.ini','padmap.ini','runner.lock'))):
++        folder = safe(root, name)
++        if folder.exists() and any(p.name not in before for p in folder.iterdir()):
++            return False
+     return True
+ 
+ 
+@@ -313,6 +311,13 @@ def retired_path(name):
+         r'language-packages/data-[a-f0-9]{32}|retained-languages/(?:ko-KR|en-US)/[a-f0-9]{24}(?:/view|/game\.elf)?)', name)
+ 
+ 
++def note_layout(receipt, program):
++    try:
++        receipt['runtime_layout'] = layout_id(lambda name: safe(program, name).read_bytes())
++    except (KeyError, FileNotFoundError):
++        pass  # Older game packages use the full preparation path.
++
++
+ def make_receipt(source, stage):
+     profile = json.loads(safe(source, 'release-profile.json').read_bytes())
+     compact = json.loads(safe(stage, 'release-profile.json').read_bytes())
+@@ -337,10 +342,7 @@ def make_receipt(source, stage):
+     if profile.get('program_cache'):
+         cache = safe(source, profile['program_cache'])
+         if (cache/'program-manifest.json').is_file() and (cache/GUARD).is_file():
+-            try:
+-                receipt['runtime_layout'] = layout_id(lambda name: safe(cache, name).read_bytes())
+-            except (KeyError, FileNotFoundError):
+-                pass  # Older game packages use the full preparation path.
++            note_layout(receipt, cache)
+     safe(stage, RECEIPT).write_text(json.dumps(receipt, indent=2), 'utf8')
+ 
+ 
+@@ -531,6 +533,14 @@ def copy_resource(source, target, reusable):
+             raise IOError('Compact installation copy failed verification: ' + str(target))
+ 
+ 
++LANGUAGE_FOLDER = 'data\\languages\\%_M30_LANG%\\'
++
++
++def one_language(script):
++    """The start script for an installation that has the data of one language where the game itself has them."""
++    return script.replace(LANGUAGE_FOLDER + 'expected-version.txt', r'data\expected-version.txt').replace(LANGUAGE_FOLDER, '')
++
++
+ def materialize(source, stage, reusable=None, restore_command=None):
+     read = lambda rel: json.loads(safe(source, rel).read_bytes())
+     profile = read('release-profile.json')
+@@ -552,12 +562,11 @@ def materialize(source, stage, reusable=None, restore_command=None):
+         script = original_command.decode('utf-8-sig')
+     except UnicodeDecodeError:
+         script = ''
+-    old = 'data\\languages\\%_M30_LANG%\\'
+-    if (old + r'data\disc' not in script or (active and 'launch-locale.ps1' not in script)) and restore_command:
++    if (LANGUAGE_FOLDER + r'data\disc' not in script or (active and 'launch-locale.ps1' not in script)) and restore_command:
+         script = restore_command(original_command).decode('utf-8-sig')
+         if active:
+             script = portable_locale.dispatch_command(script)
+-    if old + r'data\disc' not in script or (active and 'launch-locale.ps1' not in script):
++    if LANGUAGE_FOLDER + r'data\disc' not in script or (active and 'launch-locale.ps1' not in script):
+         raise ValueError('Unsupported installed launch command')
+     disc = active.get('vfs', view['disc'])
+     hdd = active.get('hdd0_game', view['hdd0_game'])
+@@ -607,8 +616,7 @@ def materialize(source, stage, reusable=None, restore_command=None):
+     (stage / 'play').mkdir(exist_ok=True)
+     for name in ('expected-version.txt', 'data/installed-version.txt'):
+         copy(view['root'] + '/' + name, 'data/' + Path(name).name)
+-    script = script.replace(old + 'expected-version.txt', r'data\expected-version.txt').replace(old, '')
+-    (stage / 'Macross30.cmd').write_bytes(script.replace('\n', '\r\n').encode('utf8'))
++    (stage / 'Macross30.cmd').write_bytes(one_language(script).replace('\n', '\r\n').encode('utf8'))
+     compact = dict(release_version=profile['release_version'], exe_sha256=profile['exe_sha256'],
+                    game_language=active.get('locale', base), language_views={base: dict(disc='data/disc')})
+     (stage / 'release-profile.json').write_text(json.dumps(compact, indent=2), 'utf8')
+diff --git a/tools/launcher-python/compact_language.py b/tools/launcher-python/compact_language.py
+index 439b042..973916f 100644
+--- a/tools/launcher-python/compact_language.py
++++ b/tools/launcher-python/compact_language.py
+@@ -3,16 +3,19 @@ import json
+ import os
+ from pathlib import Path
+ import shutil
+-import subprocess
+ import sys
+ 
+ import compact_install as compact
+ import iso_service
+ import portable_locale
++import storage
+ from language_views import plan_rows, powershell_install
+-from pack_registry import matches_digest, safe_path
++from pack_registry import matches_digest, resolve_pack, safe_path
++from pack_vfs import patch_in_place
+ from prebuilt_finalize import ORIGINAL_SHA256, prepare_elf
+ 
++PACKS = 'data/disc/PS3_GAME/USRDIR/DATA/PACK/'
++
+ 
+ def asset(name):
+     if getattr(sys, 'frozen', False) or name == 'ja-JP.tsv':
+@@ -34,14 +37,20 @@ def link(source, dest):
+         shutil.copyfile(source,dest)
+ 
+ 
+-def sources(launcher, root, locale):
+-    """-> base language, the packs that the language needs and the files of those that are on this PC; None: not possible this way"""
++def same_file(first, second):
++    """Are these names of one file? Ask for the file numbers only where it has several names: other drives may give all files the same one."""
++    return first==second or first.stat().st_nlink>1 and first.samefile(second)
++
++
++def sources(launcher, root, locale, own_plan=True):
++    """-> base language, the packs that the language needs and the files of those that are on this PC; None: not possible this way
++    own_plan: the Japanese data are made with the plan of this launcher, not with that of the program package"""
+     manifest = launcher.manifest
+     text = portable_locale.metadata(manifest).get(locale)
+     base = 'en-US' if text else locale
+     japanese = manifest.get('base_language',{})
+     if base=='ja-JP':
+-        if not matches_digest(asset('ja-JP.tsv'),japanese.get('plan_sha256')):
++        if own_plan and not matches_digest(asset('ja-JP.tsv'),japanese.get('plan_sha256')):
+             return None
+         rows = {}
+     elif base in manifest['language_packs']:
+@@ -65,33 +74,48 @@ def sources(launcher, root, locale):
+     return base,rows,archives
+ 
+ 
+-def apply(launcher, staged, root, txn, locale, approved=False):
+-    manifest = launcher.manifest
+-    found = sources(launcher,root,locale)
+-    if found is None:
+-        return None
+-    base,rows,archives = found
+-    missing = [row for key,row in rows.items() if key not in archives]
+-    if missing:
+-        launcher.check_status()
+-        if launcher.stale or launcher.status['closed']:
+-            raise RuntimeError('Downloads are currently unavailable')
+-        if not approved and not launcher.confirm(dict(kind='patch',plan=dict(core=False,language=True),
+-                        manifest=manifest,locale=locale,artifacts=missing)):
+-            return False
++def agreed(launcher, locale, missing, core=False, approved=False):
++    """Ask before the packs (and the program) are downloaded."""
++    def available():
+         launcher.check_status()
+         if launcher.stale or launcher.status['closed']:
+             raise RuntimeError('Downloads are currently unavailable')
++    available()
++    if not approved and not launcher.confirm(dict(kind='patch',plan=dict(core=core,language=True),
++                    manifest=launcher.manifest,locale=locale,artifacts=missing)):
++        return False
++    available()
++    return True
++
++
++def disc_image(launcher, staged):
++    """-> Is there a disc image? The user chooses it if necessary."""
+     if not launcher.config.get('iso') or not Path(launcher.config['iso']).is_file():
+         selected = launcher.choose_iso()
+         if not selected:
+             return False
+         launcher.config['iso'] = staged.config['iso'] = selected
+         launcher.save()
++    return True
++
++
++def download(launcher, staged, rows, archives):
+     for key,row in rows.items():
+         if key not in archives:
+             launcher.message('languageUpdate',stage=2)
+             archives[key] = staged.download(row)
++
++
++def apply(launcher, staged, root, txn, locale, approved=False):
++    manifest = launcher.manifest
++    found = sources(launcher,root,locale)
++    if found is None:
++        return None
++    base,rows,archives = found
++    missing = [row for key,row in rows.items() if key not in archives]
++    if missing and not agreed(launcher,locale,missing,approved=approved) or not disc_image(launcher,staged):
++        return False
++    download(launcher,staged,rows,archives)
+     launcher.message('languageInstall',stage=2)
+     prepare(root,txn,staged,manifest,locale,base,archives)
+     return True
+@@ -118,56 +142,153 @@ def original_elf(root, work, iso, runtime_env):
+     return dest
+ 
+ 
+-def prepare_view(root, work, payload, base, row, iso):
+-    """Link proved identical inputs temporarily and give the installer only the missing rows."""
++def plan_files(view, payload, base, row):
++    """Make the folders of a language in view. -> its files as the plan lists them"""
+     plan = safe_path(payload,'plans/'+base+'.tsv')
+     if not matches_digest(plan,row['plan_sha256']):
+         raise ValueError('Language plan identity mismatch')
+-    view = work/'view'
+     view.mkdir()
+-    rows = plan_rows(plan)
+-    pending = []
+-    verify = []
+-    names = {}
+-    for item in rows:
++    items,names = [],set()
++    for item in plan_rows(plan):
+         name = item['target']
+-        dest = safe_path(view,name)
+         if item['kind']=='dir':
+-            dest.mkdir(parents=True,exist_ok=True)
++            safe_path(view,name).mkdir(parents=True,exist_ok=True)
+             continue
+         if not name.startswith(('data/disc/','data/hdd0/game/')) or name.casefold() in names:
+             raise ValueError('Unexpected or duplicate language data path')
+-        names[name.casefold()] = name
+-        source = safe_path(root,name)
+-        if source.is_file() and source.stat().st_size==item['size'] and matches_digest(source,item['sha256']):
++        names.add(name.casefold())
++        items.append(item)
++    return items
++
++
++def held(path, item):
++    return path.is_file() and path.stat().st_size==item['size'] and matches_digest(path,item['sha256'])
++
++
++def install(view, work, payload, iso, items, data_id, backend):
++    """Let the installer of the language data make these files and check them."""
++    if not items:
++        return
++    plan = work/'install.tsv'
++    plan.write_text(''.join('\t'.join((item['kind'],item['target'],str(item['size']),item['sha256'],item['source'],item['delta']))+'\n'
++                            for item in items),'utf8')
++    def run(args, check):
++        backend.run_logged(args,'language-'+backend.config['game_language']+'.log',True)
++    powershell_install(view,payload,iso,plan,data_id,run=run)
++
++
++def watched(backend, items):
++    """Go through files and show how far their bytes are: a memory card needs minutes for them."""
++    total,done = sum(item['size'] for item in items),0
++    for item in items:
++        yield item
++        done += item['size']
++        backend.event('transfer',bytes=done,total=total,percent=done*100//max(total,1))
++
++
++def prove(view, item):
++    if not matches_digest(safe_path(view,item['target']),item['sha256']):
++        raise ValueError('Prepared language data checksum mismatch: '+item['target'])
++
++
++def check(view, items, backend):
++    backend.message('checkingInstall')
++    for item in watched(backend,items):
++        prove(view,item)
++
++
++def prepare_view(root, work, payload, base, row, iso, backend):
++    """Link proved identical inputs temporarily and give the installer only the missing rows."""
++    view = work/'view'
++    items = plan_files(view,payload,base,row)
++    pending,verify = [],[]
++    for item in items:
++        source,dest = safe_path(root,item['target']),safe_path(view,item['target'])
++        if held(source,item):
+             link(source,dest)
+             if not source.samefile(dest):
+                 verify.append(item)
+         else:
+-            pending.append('\t'.join((item['kind'],name,str(item['size']),item['sha256'],item['source'],item['delta'])))
++            pending.append(item)
+             verify.append(item)
+-    if pending:
+-        from backend import external_run, NO_WINDOW
+-        def run(args, check):
+-            result = external_run(args, stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+-                                  creationflags=NO_WINDOW)
+-            if check and result.returncode:
+-                raise RuntimeError(result.stdout[-4000:].decode('utf8',errors='replace'))
+-        delta_plan = work/'install.tsv'
+-        delta_plan.write_text('\n'.join(pending)+'\n','utf8')
+-        powershell_install(view,payload,iso,delta_plan,row['data_id'],run=run)
+-    for item in verify:
+-        if not matches_digest(safe_path(view,item['target']),item['sha256']):
+-            raise ValueError('Prepared language data checksum mismatch: '+item['target'])
+-    return view,names.values()
++    install(view,work,payload,iso,pending,row['data_id'],backend)
++    check(view,verify,backend)
++    return view,[item['target'] for item in items]
++
++
++def make_files(root, work, payload, base, row, iso, backend, translate=None):
++    """Without further names for a file: what the installation has stays where it is, every other file is made once.
++    translate(folder) writes a text pack into the English files in folder and returns those that it changed.
++    -> {name: file}, {name: checksum} of the files that were made"""
++    view = work/'view'
++    items = plan_files(view,payload,base,row)
++    originals = [item for item in items if item['kind']!='copy']
++    made = [item for item in originals if translate and item['target'].startswith(PACKS) or not held(safe_path(root,item['target']),item)]
++    install(view,work,payload,iso,made,row['data_id'],backend)
++    check(view,made,backend)
++    hashes = {item['target']:item['sha256'] for item in made}
++    names = {item['target'].casefold():item['target'] for item in originals}
++    if translate:
++        for path in translate(safe_path(view,PACKS.rstrip('/'))):
++            hashes[names[path.relative_to(view).as_posix().casefold()]] = compact.digest(path)
++    files = {item['target']:safe_path(view if item['target'] in hashes else root,item['target']) for item in originals}
++    copies = []
++    for item in items:
++        if item['kind']=='copy':
++            original = names[item['source'].casefold()]
++            copies.append(dict(item,source=original,size=files[original].stat().st_size,sha256=hashes.get(original,item['sha256'])))
++    missing = [item for item in copies if not held(safe_path(root,item['target']),item)]
++    for item in watched(backend,missing):
++        dest = safe_path(view,item['target'])
++        dest.parent.mkdir(parents=True,exist_ok=True)
++        shutil.copyfile(files[item['source']],dest)
++        prove(view,item)
++        hashes[item['target']] = item['sha256']
++    files.update({item['target']:safe_path(view if item['target'] in hashes else root,item['target']) for item in copies})
++    return files,hashes
++
++
++def read_text_pack(root, work, backend, record, row, source, pack):
++    """Unpack the text pack and check that it belongs to this game and its English data. -> manifest, folder"""
++    doc,folder = portable_locale.read_pack(work,source,pack,safe_path(root,compact.GUARD))
++    guard = json.loads(safe_path(root,compact.GUARD).read_bytes())
++    known = {'schema':1,'runtime_version':'0.3.9','runtime_exe_sha256':record['exe_sha256'],'english_elf_sha256':row['elf_sha256'],
++             'english_data_id':row['data_id'],'english_plan_sha256':row['plan_sha256']}
++    if any(guard.get(key)!=value for key,value in known.items()):
++        raise ValueError('Install the matching English image base first')
++    if doc['status']!='complete' and not backend.portable_consent(pack):
++        raise ValueError('Verify the selected pack and explicitly allow an unfinished test pack')
++    return doc,folder
++
++
++def text_profile(work, elf, locale, allow_partial):
++    """What the text pack in the work folder adds to the English game."""
++    english = dict(locale='en-US',status='complete',elf=elf,vfs=work/'view/data/disc',state=work/'view/data')
++    def resolve_base(code, seen):
++        if code!='en-US':
++            raise ValueError('Unsupported text-pack base')
++        return english
++    profile = resolve_pack(work,portable_locale.internal(locale),allow_partial=allow_partial,resolve_base=resolve_base,materialize=False)
++    return portable_locale.active_values(work,locale,profile)
+ 
+ 
+ def prepare(root, txn, backend, manifest, locale, base, archives):
++    """Change the language of an installation."""
+     record = json.loads((root/compact.RECEIPT).read_bytes())
++    files,hashes = build(root,backend,record,manifest,locale,base,archives,links=storage.further_names(root,txn))
++    commit(root,txn,record,files,manifest,hashes)
++
++
++def build(root, backend, record, manifest, locale, base, archives, links, japanese=None):
++    """Make the files of a language in the work folder of backend for the installation root and note the language in its receipt.
++    links: can files have further names here? japanese: folder with the plan of the Japanese data, otherwise that of this launcher
++    -> {name: file}, {name: checksum} of those files that were made for their final place"""
+     work = Path(backend.config['folder'])
+     work.mkdir(parents=True,exist_ok=True)
+     row = manifest['base_language'] if base=='ja-JP' else manifest['language_packs'][base]
+-    if base=='ja-JP':
++    if base=='ja-JP' and japanese:
++        payload = japanese
++    elif base=='ja-JP':
+         payload = work/'japanese'
+         link(asset('ja-JP.tsv'),payload/'plans/ja-JP.tsv')
+         link(asset('DistInstaller.cs'),payload/'DistInstaller.cs')
+@@ -188,7 +309,6 @@ def prepare(root, txn, backend, manifest, locale, base, archives):
+         prepare_elf(work,payload,original,base)
+     if not matches_digest(elf,row['elf_sha256']):
+         raise ValueError('Prepared language ELF checksum mismatch')
+-    view,names = prepare_view(root,work,payload,base,row,iso)
+     files = {elf_name:elf, 'Macross30.cmd':root/'Macross30.cmd'}
+     if base!='ja-JP':
+         files[compact.ORIGINAL] = original
+@@ -196,21 +316,39 @@ def prepare(root, txn, backend, manifest, locale, base, archives):
+     profile.update(game_language=locale,language_views={base:dict(disc='data/disc')})
+     write_json(work/compact.PROFILE,profile)
+     files[compact.PROFILE] = work/compact.PROFILE
+-    disc,hdd = view/'data/disc',view/'data/hdd0/game'
+     pack = portable_locale.metadata(manifest).get(locale)
++    active,hashes = None,{}
+     if pack:
+-        for name in (compact.GUARD,compact.EXE):
+-            link(safe_path(root,name),work/name)
+         shutil.copyfile(root/'Macross30.cmd',work/'Macross30.cmd')
+-        write_json(work/'.local-build/language-views.json',dict(languages={base:dict(row,
+-                   disc='view/data/disc',hdd0_game='view/data/hdd0/game')}))
+-        portable_locale.install(work,archives['text'],expected=pack,prepare_cache=False)
+-        installed = portable_locale.installed(work,locale,manifest)
+-        if installed['doc'].get('status')!='complete' and not backend.portable_consent(installed):
+-            raise ValueError('Verify the selected pack and explicitly allow an unfinished test pack')
+-        active = portable_locale.activate(work,locale,allow_partial=backend.portable_consent(installed))
+         files['Macross30.cmd'] = work/'Macross30.cmd'
+-        disc,hdd = safe_path(work,active['vfs']),safe_path(work,active['hdd0_game'])
++    if links:
++        view,names = prepare_view(root,work,payload,base,row,iso,backend)
++        disc,hdd = view/'data/disc',view/'data/hdd0/game'
++        if pack:
++            for name in (compact.GUARD,compact.EXE):
++                link(safe_path(root,name),work/name)
++            write_json(work/'.local-build/language-views.json',dict(languages={base:dict(row,
++                       disc='view/data/disc',hdd0_game='view/data/hdd0/game')}))
++            portable_locale.install(work,archives['text'],expected=pack,prepare_cache=False)
++            installed = portable_locale.installed(work,locale,manifest)
++            if installed['doc'].get('status')!='complete' and not backend.portable_consent(installed):
++                raise ValueError('Verify the selected pack and explicitly allow an unfinished test pack')
++            active = portable_locale.activate(work,locale,allow_partial=backend.portable_consent(installed))
++            disc,hdd = safe_path(work,active['vfs']),safe_path(work,active['hdd0_game'])
++        for name in names:
++            prefix,source = ('data/disc',disc) if name.startswith('data/disc/') else ('data/hdd0/game',hdd)
++            files[name] = safe_path(source,name[len(prefix)+1:])
++    else:
++        translate = None
++        if pack:
++            doc,folder = read_text_pack(root,work,backend,record,row,archives['text'],pack)
++            translate = lambda packs: patch_in_place(packs,doc,folder,work/'audit')
++        data,hashes = make_files(root,work,payload,base,row,iso,backend,translate)
++        files.update(data)
++        if pack:
++            active = text_profile(work,elf,locale,backend.portable_consent(pack))
++            portable_locale.dispatch(work/'Macross30.cmd')
++    if active:
+         active.update(vfs='data/disc',hdd0_game='data/hdd0/game',elf=elf_name)
+         for key in ('subtitles','battle_catalog','elf_overlay','native_ui'):
+             if key not in active:
+@@ -229,9 +367,6 @@ def prepare(root, txn, backend, manifest, locale, base, archives):
+         subtitles = payload/('subtitles-en' if base=='en-US' else 'subtitles')
+         files.update({'bin/subtitles/'+base+'/'+p.relative_to(subtitles).as_posix():p
+                       for p in subtitles.rglob('*') if p.is_file()})
+-    for name in names:
+-        prefix,source = ('data/disc',disc) if name.startswith('data/disc/') else ('data/hdd0/game',hdd)
+-        files[name] = safe_path(source,name[len(prefix)+1:])
+     for name,value in (('.local-build/game-language.txt',base),('data/expected-version.txt',row['data_id']),
+                        ('data/installed-version.txt',row['data_id'])):
+         path = work/'markers'/name
+@@ -241,10 +376,11 @@ def prepare(root, txn, backend, manifest, locale, base, archives):
+     record.update(locale=locale,base=base,language_version=manifest['version'] if base=='ja-JP' else
+                   row['file'].removesuffix('.zip').rsplit('-',1)[1],plan=row['plan_sha256'],
+                   text=pack['manifest_sha256'] if pack else None,elf_sha256=row['elf_sha256'])
+-    commit(root,txn,record,files,manifest)
++    return files,hashes
+ 
+ 
+-def commit(root,txn,record,files,manifest):
++def commit(root,txn,record,files,manifest,made=None):
++    """made: {name: checksum} of files that were made in txn for their final place"""
+     old = {n.casefold():n for n in record['files'] if compact.language_file(n)}
+     incoming = txn/'next'
+     changes = []
+@@ -256,13 +392,14 @@ def commit(root,txn,record,files,manifest):
+             occupied_ids.add((stat.st_dev,stat.st_ino))
+     for name,source in files.items():
+         existing_name = old.pop(name.casefold(),None)
++        known = (made or {}).get(name)
+         name = existing_name or name
+         current = safe_path(root,name)
+         if current.exists() and existing_name is None:
+             raise ValueError('Additional file at language target: '+name)
+-        if existing_name and current.is_file() and source.samefile(current):
++        if existing_name and current.is_file() and same_file(source,current):
+             continue
+-        checksum = compact.digest(source)
++        checksum = known or compact.digest(source)
+         if existing_name and matches_digest(current,checksum):
+             continue
+         target = safe_path(incoming,name)
+@@ -270,11 +407,13 @@ def commit(root,txn,record,files,manifest):
+         stat = source.stat()
+         key = stat.st_dev,stat.st_ino
+         # Publish ordinary files even when the ISO installer links its two views.
+-        if not source.is_relative_to(txn) or key in occupied_ids or stat.st_size<1024**2:
++        if known:
++            source.rename(target)
++        elif not source.is_relative_to(txn) or key in occupied_ids or stat.st_size<1024**2:
+             shutil.copyfile(source,target)
+         else:
+             link(source,target)
+-        if not matches_digest(target,checksum):
++        if not known and not matches_digest(target,checksum):
+             raise ValueError('Language staging verification failed: '+name)
+         occupied_ids.add(key)
+         record['files'][name] = stat.st_size
+diff --git a/tools/launcher-python/direct_install.py b/tools/launcher-python/direct_install.py
+new file mode 100644
+index 0000000..09fd4e8
+--- /dev/null
++++ b/tools/launcher-python/direct_install.py
+@@ -0,0 +1,67 @@
++"""Prepare the whole game where its files cannot have further names: every file is made once and moved to its place."""
++from pathlib import Path
++import shutil
++
++import compact_install as compact
++import compact_language as language
++import release_selection
++from pack_registry import safe_path
++from prebuilt_finalize import install_program
++
++# Files of the program package outside bin: where an installation has them.
++TOOLS = {'tools/play/launch-locale.ps1': 'tools/play/launch-locale.ps1', 'base-game/CollectLogs.cmd': 'CollectLogs.cmd',
++         'base-game/launch-tools/collect-logs.ps1': 'tools/collect-logs.ps1', 'base-game/launch-tools/launch-helper.ps1': 'tools/launch-helper.ps1'}
++
++
++def install(launcher, staged, root, txn, locale):
++    """Prepare the release in txn/next. -> False: the user does not want it"""
++    manifest, stage = launcher.manifest, txn/'next'
++    core = manifest['files']['program']
++    found = language.sources(launcher, root, locale, own_plan=False)
++    if found is None:
++        raise ValueError('The selected language is not part of this release')
++    base, rows, archives = found
++    if not language.disc_image(launcher, staged):
++        return False
++    staged.require_disc(staged.inspect_iso())
++    missing = [row for key, row in rows.items() if key not in archives]
++    here = launcher.cached_artifact(core)
++    if (missing or not here) and not language.agreed(launcher, locale, missing, core=not here):
++        return False
++    launcher.message('coreUpdate', stage=1)
++    program = Path(staged.obtain_program(core))
++    language.download(launcher, staged, rows, archives)
++    launcher.message('originalPrepare', stage=1)
++    record = lay_program(program, stage, manifest)
++    files, made = language.build(stage, staged, record, manifest, locale, base, archives, links=False, japanese=program/'base-game')
++    for name, source in files.items():
++        target = safe_path(stage, name)
++        target.parent.mkdir(parents=True, exist_ok=True)
++        if name in made:
++            source.rename(target)
++        elif source != target:
++            target.unlink(missing_ok=True)      # copyfile refuses to replace a file with the same file number
++            shutil.copyfile(source, target)
++        record['files'][name] = target.stat().st_size
++        record['hashes'][name] = made.get(name) or compact.digest(target)
++    language.write_json(stage/compact.RECEIPT, record)
++    return True
++
++
++def lay_program(program, stage, manifest):
++    """Lay the files of the program package into an empty folder. -> receipt of an installation without the data of the game"""
++    core = manifest['files']['program']
++    command, rows = release_selection.verified_bootstrap(program)
++    install_program(stage, program)
++    for name, target in TOOLS.items():
++        if name in rows:
++            target = safe_path(stage, target)
++            target.parent.mkdir(parents=True, exist_ok=True)
++            shutil.copyfile(safe_path(program, name), target)
++    (stage/'Macross30.cmd').write_bytes(compact.one_language(command.decode('utf-8')).encode('utf-8'))
++    language.write_json(stage/compact.PROFILE, dict(release_version=manifest['version'], exe_sha256=core['exe_sha256']))
++    files = {path.relative_to(stage).as_posix(): path for path in stage.rglob('*') if path.is_file()}
++    record = dict(schema=1, version=manifest['version'], program=core['sha256'], exe_sha256=core['exe_sha256'],
++                  files={name: path.stat().st_size for name, path in files.items()}, hashes={name: compact.digest(path) for name, path in files.items()})
++    compact.note_layout(record, program)
++    return record
+diff --git a/tools/launcher-python/i18n.py b/tools/launcher-python/i18n.py
+index b42ca8e..9523592 100644
+--- a/tools/launcher-python/i18n.py
++++ b/tools/launcher-python/i18n.py
+@@ -121,6 +121,9 @@ TEXT['ko'].update(installPack='언어팩 설치', updatePack='언어팩 업데
+ TEXT['ko'].update(switchAndPlay='{version} 전환 후 실행',switchLocal='이 PC에 보관된 파일로 전환합니다.')
+ TEXT['en'].update(switchAndPlay='Switch to {version} ▶',switchLocal='Switch using files on this PC.')
+ TEXT['ja'].update(switchAndPlay='{version} に切替・起動',switchLocal='このPCに保存されたファイルで切り替えます。')
++TEXT['ko']['legacyInstall']='이전 배포본'
++TEXT['en']['legacyInstall']='Older installation'
++TEXT['ja']['legacyInstall']='旧配布版'
+ TEXT['ko']['lastGame']='마지막 실행 게임 {version}'
+ TEXT['en']['lastGame']='Last played {version}'
+ TEXT['ja']['lastGame']='前回起動したゲーム {version}'
+@@ -257,3 +260,16 @@ TEXT['ja'].update(
+     runtimeUpdateFileMismatch='既存ファイルを再利用できないため、更新を停止しました。インストール管理でゲームファイルを確認してください。\n{file}',
+     runtimeUpdateInstalledLanguage='現在インストール済みのプレイ言語でゲームを更新してから言語を切り替えてください。',
+     runtimeUpdateLayoutInvalid='既存データを再利用できることを確認できないため、ゲームの更新を停止しました。インストール管理でファイルを確認してください。')
++
++TEXT['ko'].update(
++    noRoom='설치하려면 빈 공간이 {need:.1f} GB 필요하지만, 선택한 드라이브에는 {free:.1f} GB만 남아 있습니다. 다른 설치 폴더를 선택하거나 공간을 비워 주세요.',
++    folderTooLong='설치 폴더의 경로가 너무 깁니다({length}자). {limit}자 이하인 폴더를 선택해 주세요.',
++    oldInstallNoLinks='이 폴더에 있던 이전 설치는 이 드라이브(exFAT 등)에서 이어서 할 수 없습니다. 비어 있는 새 폴더를 설치 폴더로 선택해 주세요.\n새 설치가 끝난 뒤 이전 폴더를 지워도 됩니다. 세이브가 있으면 그 안의 play 폴더를 먼저 새 폴더로 옮기세요.')
++TEXT['en'].update(
++    noRoom='The installation needs {need:.1f} GB of free space, but the selected drive has only {free:.1f} GB left. Choose another folder or free up some space.',
++    folderTooLong='The path of the installation folder is too long ({length} characters). Choose a folder with at most {limit} characters.',
++    oldInstallNoLinks='The earlier installation in this folder cannot be continued on this drive (exFAT or similar). Choose a new, empty folder for the installation.\nAfter that you can delete the old folder. If it has saves, move its folder “play” to the new one first.')
++TEXT['ja'].update(
++    noRoom='インストールには {need:.1f} GB の空き容量が必要ですが、選択したドライブの空きは {free:.1f} GB です。別のフォルダーを選ぶか、空き容量を増やしてください。',
++    folderTooLong='インストールフォルダーのパスが長すぎます（{length}文字）。{limit}文字以内のフォルダーを選んでください。',
++    oldInstallNoLinks='このフォルダーにある以前のインストールは、このドライブ（exFAT など）では続行できません。新しい空のフォルダーをインストール先に選んでください。\n完了後、以前のフォルダーは削除できます。セーブがある場合は、先にその中の play フォルダーを新しいフォルダーへ移してください。')
+diff --git a/tools/launcher-python/installer_log.py b/tools/launcher-python/installer_log.py
+new file mode 100644
+index 0000000..ce945a0
+--- /dev/null
++++ b/tools/launcher-python/installer_log.py
+@@ -0,0 +1,36 @@
++"""The output of the installer scripts: read it in any Windows language and find the reason why one stopped."""
++import re
++import unicodedata
++
++PROGRESS = re.compile(r'\[\d+/\d+\]|BOOT_|LOCAL_')
++WIDTH = 119             # Windows PowerShell breaks an error after so many cells when it writes to a pipe
++
++
++def lines(stream, codepage='oem'):
++    """Python writes UTF-8, Windows PowerShell its errors in the code page of the console."""
++    for raw in stream:
++        raw = raw.rstrip(b'\r\n')
++        try:
++            yield raw.decode('utf-8')
++        except UnicodeDecodeError:
++            yield raw.decode(codepage, 'replace')
++
++
++def cells(text):
++    return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in text)
++
++
++def reason(text):
++    """The messages after the last step, without the source lines of PowerShell and the call stack of Python."""
++    last = max((i for i, line in enumerate(text) if PROGRESS.match(line)), default=-1)
++    messages, broken = [], False
++    for line in text[last+1:]:
++        if broken:
++            messages[-1] += line
++        else:
++            messages.append(line)
++        broken = WIDTH-1 <= cells(line) <= WIDTH        # a wide letter that no longer fits leaves one cell free
++    messages = [m for m in messages if m.strip() and m[0] not in ' +' and not m.startswith('Traceback ')
++                and not re.search(r'\.ps1:\d', m)]
++    causes = [m for m in messages if 'CalledProcessError: ' not in m] or messages or text[-1:]
++    return '\n'.join(causes)
+diff --git a/tools/launcher-python/portable_locale.py b/tools/launcher-python/portable_locale.py
+index 70a0f75..5683d61 100644
+--- a/tools/launcher-python/portable_locale.py
++++ b/tools/launcher-python/portable_locale.py
+@@ -352,27 +352,50 @@ def dispatch_command(text):
+     return text
+ 
+ 
+-def _activate(root, locale, allow_partial=False):
+-    root = Path(root)
+-    base = base_profile(root)
+-    def resolve_base(code, seen):
+-        if code != 'en-US':
+-            raise ValueError('Unsupported text-pack base')
+-        return base
+-    profile = resolve_pack(root, internal(locale), allow_partial=allow_partial, resolve_base=resolve_base)
++def read_pack(work, source, expected, guard):
++    """Unpack a text pack into a work folder and check it, without making a view of the game for it. -> manifest, folder"""
++    if Path(source).stat().st_size != expected['bytes'] or not matches_digest(source, expected['sha256']):
++        raise ValueError('Downloaded text-pack identity mismatch')
++    target = safe_path(work, BASE_FILE)
++    _mkdir(target.parent)
++    shutil.copyfile(guard, target)
++    folder = safe_path(registry_root(work), import_pack(work, source)['locale'])
++    if digest(folder / 'pack.json') != expected['manifest_sha256']:
++        raise ValueError('Downloaded text-pack manifest mismatch')
++    return validate_pack(work, folder)[0], folder
++
++
++def active_values(root, locale, profile):
++    """What the start script has to know of a text language."""
+     values = dict(schema=1, locale=locale,
+                   runtime_exe_sha256=json.loads(safe_path(root, BASE_FILE).read_text())['runtime_exe_sha256'])
+     for key in ('elf', 'vfs', 'subtitles', 'battle_catalog', 'elf_overlay', 'native_ui'):
+         if key in profile:
+             values[key] = Path(profile[key]).relative_to(root).as_posix()
+     values['hdd0_game'] = (Path(profile['state']) / 'hdd0/game').relative_to(root).as_posix()
+-    command = safe_path(root, 'Macross30.cmd')
++    return values
++
++
++def dispatch(command):
++    """Let the start script of an installation start text languages too."""
+     text = command.read_text(encoding='utf-8')
+     dispatched = dispatch_command(text)
+     if dispatched != text:
+         pending = command.with_suffix('.text-new')
+         pending.write_bytes(dispatched.replace('\r\n', '\n').replace('\n', '\r\n').encode('utf-8'))
+         os.replace(pending, command)
++
++
++def _activate(root, locale, allow_partial=False):
++    root = Path(root)
++    base = base_profile(root)
++    def resolve_base(code, seen):
++        if code != 'en-US':
++            raise ValueError('Unsupported text-pack base')
++        return base
++    profile = resolve_pack(root, internal(locale), allow_partial=allow_partial, resolve_base=resolve_base)
++    values = active_values(root, locale, profile)
++    dispatch(safe_path(root, 'Macross30.cmd'))
+     target = safe_path(root, '.local-build/active-locale.json')
+     pending = target.with_suffix('.new')
+     pending.write_text(json.dumps(values, ensure_ascii=True, indent=2), encoding='utf-8')
+diff --git a/tools/launcher-python/ps3_resources.py b/tools/launcher-python/ps3_resources.py
+index e11534c..34696fe 100644
+--- a/tools/launcher-python/ps3_resources.py
++++ b/tools/launcher-python/ps3_resources.py
+@@ -147,14 +147,18 @@ def add_faces(idx, faces):
+ 
+ def item_balance(folder, record):
+     """BLJS10184 item table. Keep the user's language and all other rows intact."""
+-    import re
+-    import zlib
+     _, pack, offset, length, compressed = record
+     if not 1312 <= length <= 1024 * 1024 or not 0 <= compressed <= 1024 * 1024:
+         return None
+     with (folder/Path(pack).name).open('rb') as stream:
+         stream.seek(offset)
+         raw = stream.read(compressed or length)
++    return _balance_data(raw, length, compressed)
++
++
++def _balance_data(raw, length, compressed):
++    import re
++    import zlib
+     if compressed:
+         if len(raw) < 16 or raw[:6] != b'segs\0\x05' or len(raw) != compressed:
+             return None
+@@ -239,6 +243,46 @@ def item_balance(folder, record):
+     return data
+ 
+ 
++def _balance_bundle(blob):
++    """Combat loads its own localized item table from the GOP FSTS bundle."""
++    if len(blob) < 16 or blob[:4] != b'FSTS':
++        return None
++    count, table, strings = struct.unpack_from('<3I', blob, 4)
++    if not 16 <= table <= table + count*16 <= strings < len(blob):
++        return None
++    for at in range(table, table+count*16, 16):
++        name, offset, size, compressed = struct.unpack_from('<4I', blob, at)
++        if not blob.startswith(b'data/gop/gop_item.gop\0', strings+name):
++            continue
++        end = offset + (compressed or size)
++        if not strings < offset < end <= len(blob) or max(size, compressed) > 1024*1024:
++            return None
++        raw = blob[offset:end]
++        if compressed and not raw.startswith(b'segs'):
++            # FSTS members can use a zlib stream instead of the outer SEGS format.
++            import zlib
++            decoder = zlib.decompressobj()
++            try:
++                raw = decoder.decompress(raw, size+1)
++            except zlib.error:
++                return None
++            if not decoder.eof or len(raw) != size:
++                return None
++        updated = _balance_data(raw, size, compressed if raw.startswith(b'segs') else 0)
++        if updated is None:
++            return None
++        bundle = bytearray(blob)
++        if not compressed and len(updated) == size:
++            bundle[offset:end] = updated
++        else:
++            # Keep all other members at their original offsets.
++            bundle.extend(bytes(-len(bundle)%16))
++            struct.pack_into('<3I', bundle, at+4, len(bundle), len(updated), 0)
++            bundle.extend(updated)
++        return bundle
++    return None
++
++
+ def build_view(folder, dest, archive, groups):
+     idx = bytearray((folder/'pack.idx').read_bytes())
+     strings = struct.unpack_from('<I',idx,32)[0]
+@@ -253,6 +297,17 @@ def build_view(folder, dest, archive, groups):
+             payload.extend(bytes(-len(payload)%2048))
+             struct.pack_into('<4I',idx,item[0],init,len(payload),len(data),0)
+             payload.extend(data)
++            group = targets.get(('nested','gop'))
++            if group and group[3] <= 32*1024*1024:
++                at, pack, offset, length, _ = group
++                with (folder/Path(pack).name).open('rb') as stream:
++                    stream.seek(offset)
++                    blob = stream.read(length)
++                bundle = _balance_bundle(blob) if len(blob) == length else None
++                if bundle is not None:
++                    payload.extend(bytes(-len(payload)%2048))
++                    struct.pack_into('<3I', idx, at, init, len(payload), len(bundle))
++                    payload.extend(bundle)
+     for key in (archive.namelist() if archive else ()):
+         if key in ('selection.json','primary/bgm036.at3'):continue
+         kind,name = key.split('/')
+diff --git a/tools/launcher-python/small_game.py b/tools/launcher-python/small_game.py
+new file mode 100644
+index 0000000..2f051e6
+--- /dev/null
++++ b/tools/launcher-python/small_game.py
+@@ -0,0 +1,246 @@
++"""For the tests: a game of a few kilobytes in the real file formats, its disc image and the packages for its installation."""
++import hashlib
++import json
++from pathlib import Path
++import struct
++import zipfile
++
++import backend            # lays the folders of the shared tools into the module path  # noqa: F401
++import compact_install as compact
++from prebuilt_finalize import launcher_command
++from test_pack_images import dds, digest, index
++
++INSTALLER = Path(__file__).resolve().parents[1]/'dist/template/tools/DistInstaller.cs'
++PACK = 'PS3_GAME/USRDIR/DATA/PACK/'
++DISC = 'data/disc/'
++HDD = 'data/hdd0/game/BLJS10184_INSTALL/'
++ELF = b'\x7fELF of the small game'.ljust(4096, b'\0')
++# The lines of the real command that the installation changes.
++COMMAND = rb'''@echo off
++set "_M30_ROOT=%~dp0"
++set "_M30_EXE=%_M30_ROOT%\bin\Macross30Recompiled.exe"
++set "_M30_ELF=%_M30_ROOT%\bin\EBOOT.local.elf"
++set "_M30_VFS=%_M30_ROOT%\data\disc"
++if exist "%_M30_ROOT%\.local-build\data-version.txt" set /p _M30_WANT=<"%_M30_ROOT%\.local-build\data-version.txt"
++if exist "%_M30_ROOT%\data\installed-version.txt" set /p _M30_HAVE=<"%_M30_ROOT%\data\installed-version.txt"
++set "MACROSS_BATTLE_SUBTITLES=1"
++set "MACROSS_SUBTITLE_DIR=%_M30_ROOT%\bin\subtitles"
++set "PS3_HDD0_ROOT=%_M30_ROOT%\data\hdd0"
++"%~1" "%~2" "%~3" 1>"%~4\stdout.log" 2>"%~4\stderr.log"
++'''
++
++
++def gop(*texts):
++    strings = b''.join(text.encode() + b'\0' for text in texts)
++    places = [len(b''.join(t.encode() + b'\0' for t in texts[:i])) for i in range(len(texts))]
++    body = struct.pack(f'>4I{len(texts)}I', len(texts), 16, 16 + 4*len(texts), 0, *places) + strings
++    body += bytes(-len(body) % 16)
++    return b'ENDIBIGE' + bytes(8) + b'GENESTRT' + struct.pack('>II', len(body), 0) + body[:12] + struct.pack('>I', len(body)) + body[16:]
++
++
++def font(advance=10):
++    def chunk(magic, kind, payload):
++        return struct.pack('>4s4sII', magic, kind, len(payload), 0) + payload
++    glyph = struct.pack('>I4H3hB', ord('A'), 0, 0, 8, 8, 0, 0, advance, 0).ljust(32, b'\0')
++    return (chunk(b'ENDI', b'BIGE', b'') + chunk(b'BFNT', b'HCMN', struct.pack('>IHHH', 1, 1, 64, 64)) +
++            chunk(b'BFNT', b'PBLK', chunk(b'BFNT', b'PINF', b'font_j24x24_0.dds\0')) + chunk(b'BFNT', b'CBLK', glyph))
++
++
++def archive(entries):
++    names, table, payloads = bytearray(b'\0'), b'', bytearray()
++    at = 20 + 16*len(entries) + 1 + sum(len(name) + 1 for name in entries)
++    for name, payload in entries.items():
++        table += struct.pack('<4I', len(names), at + len(payloads), len(payload), 0)
++        names += name.encode() + b'\0'
++        payloads += payload
++    return b'FSTS' + struct.pack('<4I', len(entries), 20, 20 + len(table), len(names)) + table + names + payloads
++
++
++def packs(text='Start', picture=dds(1)):
++    """The folder PACK: texts and font in DATA.DAT, a picture in data2.dat."""
++    def file(name, rows, archives):
++        places, blob = [], b''
++        for payload in (*rows.values(), *archives.values()):
++            places.append(4096 + len(blob))
++            blob += payload
++        primary = [(n, name, at, len(p), 0) for (n, p), at in zip(rows.items(), places)]
++        secondary = [(n, name, at, len(p)) for (n, p), at in zip(archives.items(), places[len(rows):])]
++        return index(primary, secondary).ljust(4096, b'\0') + blob, primary, secondary
++    menu = gop('GOP_TYPE', text) if text.startswith('meta') else gop(text, 'Options')
++    data, rows, archives = file('data.dat', {'menu.gop': menu}, {
++        'gop': archive({'data/menu.gop': menu}),
++        'resident': archive({'data/font/font_j24x24.abf': font(), 'data/font/font_j24x24_0.dds': dds(7)})})
++    data2, more, _ = file('data2.dat', {'title.dds': picture}, {})
++    return {'DATA.DAT': data, 'PACK.IDX': index(rows + more, archives), 'data2.dat': data2, 'FILESET1.DAT': b'the same in every language'}
++
++
++def disc_files(**changes):
++    return {'PS3_GAME/PARAM.SFO': b'BLJS10184\0', 'PS3_GAME/ICON0.PNG': b'icon', 'PS3_GAME/USRDIR/EBOOT.BIN': ELF,
++            **{PACK + name: data for name, data in packs(**changes).items()}}
++
++
++def iso(files):
++    """An ISO9660 image: one sector for each folder."""
++    tree = {}
++    for name, data in files.items():
++        *parents, last = name.split('/')
++        folder = tree
++        for part in parents:
++            folder = folder.setdefault(part, {})
++        folder[last] = data
++    sectors = [bytes(2048)]*17
++
++    def record(name, sector, size, folder):
++        raw = struct.pack('<BBI', 0, 0, sector) + struct.pack('>I', sector) + struct.pack('<I', size) + struct.pack('>I', size)
++        raw += bytes(7) + bytes([2 if folder else 0, 0, 0]) + struct.pack('<H', 1) + struct.pack('>H', 1) + bytes([len(name)]) + name
++        raw += bytes(len(raw) % 2)
++        return bytes([len(raw)]) + raw[1:]
++
++    def put(data):
++        at = len(sectors)
++        sectors.extend(data[i:i+2048].ljust(2048, b'\0') for i in range(0, max(1, len(data)), 2048))
++        return at
++
++    def write(folder):
++        rows = b''
++        for name, value in folder.items():
++            inside = isinstance(value, dict)
++            rows += record(name.encode() if inside else name.encode() + b';1', write(value) if inside else put(value), 2048 if inside else len(value), inside)
++        return put(rows)
++    root = record(b'\0', write(tree), 2048, True)
++    sectors[16] = (b'\x01CD001\x01' + bytes(149) + root).ljust(2048, b'\0')
++    return b''.join(sectors)
++
++
++def delta(source, target):
++    """MKDELTA1 that takes the first half from the disc and brings the rest."""
++    import zlib
++    half = len(source)//2 if target[:len(source)//2] == source[:len(source)//2] else 0
++    ops = ([(0, 0, half)] if half else []) + [(1, 0, len(target) - half)]
++    stream = zlib.compressobj(9, zlib.DEFLATED, -15)
++    literal = stream.compress(target[half:]) + stream.flush()
++    return (b'MKDELTA1' + struct.pack('<IIq', 1, 4096, len(source)) + hashlib.sha256(source).digest() + struct.pack('<q', len(target)) +
++            hashlib.sha256(target).digest() + struct.pack('<I', len(ops)) + b''.join(struct.pack('<Bqq', *op) for op in ops) +
++            struct.pack('<q', len(literal)) + literal)
++
++
++def plan(disc, files):
++    """-> plan of the data of one language, its deltas. files: the folder PACK of that language"""
++    rows, deltas = [('dir', 'data/hdd1', '', '', '', '')], {}
++    names = {name.lower(): name for name in files}
++    for source, data in disc.items():
++        name = names.get(source.removeprefix(PACK).lower())
++        target, new = (PACK + name, files[name]) if name else (source, data)
++        patch = '' if new == data else 'deltas/' + name + '.mkdelta'
++        if patch:
++            deltas[patch] = delta(data, new)
++        rows.append(('delta' if patch else 'iso', DISC + target, len(new), digest(new), source, patch))
++    rows.append(('copy', HDD + 'ICON0.PNG', 4, digest(b'icon'), DISC + 'PS3_GAME/ICON0.PNG', ''))
++    for short, data in files.items():
++        rows.append(('copy', HDD + 'USRDIR/data/pack/' + short.lower(), len(data), digest(data), DISC + PACK + short, ''))
++    return ''.join('\t'.join(map(str, row)) + '\n' for row in rows).encode(), deltas
++
++
++class SmallGame:
++    """The packages of a release: the program, the English language pack and a French text pack with a picture."""
++    exe = b'MZ the game'
++    links = False       # can the drive give a file a second name?
++
++    def __init__(self, folder):
++        self.folder = Path(folder)
++        self.disc = disc_files()
++        self.iso = self.write('disc/game.iso', iso(self.disc))
++        self.japanese = {name.removeprefix(PACK): data for name, data in self.disc.items() if name.startswith(PACK)}
++        english = packs(text='Begin', picture=dds(2))
++        self.english = {'data.dat': english['DATA.DAT'], 'pack.idx': english['PACK.IDX'], 'data2.dat': english['data2.dat'], 'FILESET1.DAT': english['FILESET1.DAT']}
++        self.plans = {'ja-JP': plan(self.disc, self.japanese), 'en-US': plan(self.disc, self.english)}
++        elf = digest(ELF)
++        self.manifest = dict(version='0.6.0', features={}, base_language=dict(locale='ja-JP', elf_sha256=elf, **self.data('ja-JP')))
++        self.guard = json.dumps(dict(schema=1, runtime_version='0.3.9', runtime_exe_sha256=digest(self.exe), runtime_release_version='0.6.0', english_elf_sha256=elf,
++                                     english_data_id=self.data('en-US')['data_id'], english_plan_sha256=self.data('en-US')['plan_sha256'],
++                                     pack_files=[dict(file=name.upper(), sha256=digest(self.english[name])) for name in ('data.dat', 'pack.idx')])).encode()
++        self.manifest['language_packs'] = {'en-US': dict(self.package('Macross30-language-en-US-0.4.0.zip', {'payload/' + n: d for n, d in self.payload().items()}),
++                                                         elf_sha256=elf, **self.data('en-US'))}
++        self.manifest['locale_packs'] = {'fr-FR': self.text_pack()}
++        self.manifest['files'] = dict(program=dict(self.package('Macross30-program-0.6.0.zip', {'program/' + n: d for n, d in self.program().items()}), exe_sha256=digest(self.exe)))
++
++    def write(self, name, data):
++        path = self.folder/name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(data)
++        return path
++
++    def data(self, locale):
++        checksum = digest(self.plans[locale][0])
++        return dict(plan_sha256=checksum, data_id=checksum[:16])
++
++    def package(self, name, files):
++        path = self.folder/'channel'/name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        with zipfile.ZipFile(path, 'w') as package:
++            for item, data in files.items():
++                package.writestr(item, data)
++        return dict(file=name, bytes=path.stat().st_size, sha256=digest(path.read_bytes()))
++
++    def installer(self):
++        """The real one; on a memory card Windows refuses the hard links that it makes."""
++        text = INSTALLER.read_text('utf-8')
++        if self.links:
++            return text.encode()
++        call = 'static extern bool CreateHardLink(string newFile, string existingFile, IntPtr securityAttributes);'
++        assert text.count(call) == 1
++        attribute = '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]'
++        return text.replace(attribute, '').replace(call, call.replace('extern ', '').replace(';', ' { return false; }')).encode()
++
++    def payload(self):
++        text, deltas = self.plans['en-US']
++        recipe = dict(version='0.4.0', original_elf_sha256=digest(ELF), languages={'en-US': dict(elf_sha256=digest(ELF), plan='plans/en-US.tsv', data_id=digest(text)[:16])})
++        return {'recipe.json': json.dumps(recipe).encode(), 'DistInstaller.cs': self.installer(), 'plans/en-US.tsv': text, **deltas,
++                'subtitles-en/tracks.tsv': b'tracks', 'subtitles-en/020.en.srt': b'subtitle'}
++
++    def text_pack(self):
++        files = {'gop/menu.gop': gop('Commencer', 'Options'), 'text.pack': b'texts of the program', 'native-ui.tsv': b'menus', 'subtitles/tracks.tsv': b'tracks',
++                 'subtitles/battle.fr.tsv': b'battle', 'images/stay_tx_dialogue-645d2cf1.dds': dds(9),
++                 'images/images.json': json.dumps(dict(schema=1, images=[dict(file='stay_tx_dialogue-645d2cf1.dds', name='title.dds', source_sha256=digest(dds(2)))])).encode()}
++        doc = dict(schema_version=1, locale='fr-FR', label='Français', status='complete', base_locale='en-US', image_locale='en-US',
++                   coverage=dict(total=1, translated=1, fallback=0),
++                   resources=dict(gop_overlay='gop', image_overlay='images', elf_overlay='text.pack', native_ui='native-ui.tsv', subtitles='subtitles', battle_catalog='subtitles/battle.fr.tsv'),
++                   proofs=[dict(path=name, sha256=digest(data)) for name, data in files.items()], source_guards=[dict(path=compact.GUARD, sha256=digest(self.guard))])
++        text = json.dumps(doc).encode()
++        return dict(self.package('Macross30-text-fr-FR-0.6.0.zip', {**files, 'pack.json': text}), label='Français', manifest_sha256=digest(text))
++
++    def program(self):
++        """The files of the program package with the real names."""
++        text = self.plans['ja-JP'][0]
++        recipe = dict(version='0.6.0', original_elf_sha256=digest(ELF), languages={'ja-JP': dict(elf_sha256=digest(ELF), plan='plans/ja-JP.tsv', data_id=digest(text)[:16])})
++        files = {name: b'MZ ' + name.encode() for name in ('bin/SDL2.dll', 'bin/msvcp140.dll', 'bin/vcruntime140.dll', 'bin/vcruntime140_1.dll', 'bin/ffmpeg/avutil-61.dll',
++                                                          'bin/ffmpeg/avcodec-63.dll', 'bin/ffmpeg/avformat-63.dll', 'bin/ffmpeg/swresample-7.dll')}
++        files.update({compact.EXE: self.exe, compact.GUARD: self.guard, 'bin/assets/rsx_shader_cache_v2/B_0123456789ABCDEF_01234567.bin': b'shader', 'THIRD-PARTY-NOTICES.txt': b'notices', 'tools/play/launch-locale.ps1': b'start of a text language',
++                      'base-game/recipe.json': json.dumps(recipe).encode(), 'base-game/DistInstaller.cs': self.installer(), 'base-game/plans/ja-JP.tsv': text,
++                      'base-game/Macross30.cmd': COMMAND, 'base-game/CollectLogs.cmd': b'collect',
++                      'base-game/launch-tools/collect-logs.ps1': b'collect logs', 'base-game/launch-tools/launch-helper.ps1': b'help'})
++        rows = [dict(path=name, bytes=len(data), sha256=digest(data)) for name, data in files.items()]
++        return {**files, 'program-manifest.json': json.dumps(dict(version='0.6.0', mode='user-original-eboot', original_elf_sha256=digest(ELF), files=rows)).encode()}
++
++    def japanese_installation(self, root):
++        """A finished installation in Japanese, as the launcher leaves it."""
++        program = self.program()
++        files = {name: data for name, data in program.items() if name.startswith('bin/') or name in ('THIRD-PARTY-NOTICES.txt', 'tools/play/launch-locale.ps1')}
++        files.update({DISC + name: data for name, data in self.disc.items() if not name.endswith('EBOOT.BIN')})
++        files.update({HDD + 'USRDIR/data/pack/' + name.lower(): data for name, data in self.japanese.items()})
++        identity = self.data('ja-JP')['data_id'].encode() + b'\r\n'
++        profile = json.dumps(dict(release_version='0.6.0', exe_sha256=digest(self.exe), game_language='ja-JP', language_views={'ja-JP': dict(disc='data/disc')}), indent=2)
++        files.update({DISC + 'PS3_GAME/USRDIR/EBOOT.BIN': ELF, HDD + 'ICON0.PNG': b'icon', 'bin/EBOOT.ja-JP.elf': ELF, 'data/expected-version.txt': identity,
++                      'data/installed-version.txt': identity, '.local-build/game-language.txt': b'ja-JP\r\n', compact.PROFILE: profile.replace('\n', '\r\n').encode(),
++                      'Macross30.cmd': compact.one_language(launcher_command(COMMAND.decode()).decode()).encode(), 'CollectLogs.cmd': b'collect',
++                      'tools/collect-logs.ps1': b'collect logs', 'tools/launch-helper.ps1': b'help'})
++        for name, data in files.items():
++            path = Path(root)/name
++            path.parent.mkdir(parents=True, exist_ok=True)
++            path.write_bytes(data)
++        record = dict(schema=1, version='0.6.0', locale='ja-JP', base='ja-JP', language_version='0.6.0', program=self.manifest['files']['program']['sha256'],
++                      plan=self.data('ja-JP')['plan_sha256'], text=None, files={name: len(data) for name, data in files.items()},
++                      hashes={name: digest(data) for name, data in files.items()}, exe_sha256=digest(self.exe), elf_sha256=digest(ELF),
++                      runtime_layout=compact.layout_id(program.__getitem__))
++        (Path(root)/compact.RECEIPT).write_text(json.dumps(record), 'utf-8')
++        return record
+diff --git a/tools/launcher-python/storage.py b/tools/launcher-python/storage.py
+new file mode 100644
+index 0000000..a7d784f
+--- /dev/null
++++ b/tools/launcher-python/storage.py
+@@ -0,0 +1,57 @@
++"""What the drive of an installation can do."""
++import ctypes
++import os
++from pathlib import Path
++import shutil
++import uuid
++
++
++def made(folder):
++    """The folder itself or the nearest one above it that exists."""
++    folder = Path(folder).absolute()
++    while not folder.exists():
++        if folder == folder.parent:
++            raise FileNotFoundError(str(folder))
++        folder = folder.parent
++    return folder
++
++
++def file_system(folder):
++    folder, volume, name = str(made(folder)), ctypes.create_unicode_buffer(1024), ctypes.create_unicode_buffer(64)
++    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
++    if (not kernel.GetVolumePathNameW(ctypes.c_wchar_p(folder), volume, len(volume))
++            or not kernel.GetVolumeInformationW(volume, None, 0, None, None, None, name, len(name))):
++        raise ctypes.WinError(ctypes.get_last_error())
++    return name.value
++
++
++def free(folder):
++    return shutil.disk_usage(made(folder)).free
++
++
++def hard_links(folder):
++    """Can a file have two names here? Memory cards and USB drives (exFAT) cannot. Trying it is right for every kind of drive."""
++    first, second = (Path(folder)/('.m30-link-'+uuid.uuid4().hex) for _ in range(2))
++    first.write_bytes(b'')
++    try:
++        os.link(first, second)
++        second.unlink()
++        return True
++    except OSError:
++        return False
++    finally:
++        first.unlink()
++
++
++# The usual preparation makes names that are up to 184 letters longer than the installation folder; Windows allows 259 altogether.
++LONGEST_ROOT = 74
++# Where every file is made once in its place, the names of the unpacked packages are the longest: up to 122 letters.
++LONGEST_DIRECT_ROOT = 130
++# Free space for a complete game and for what its preparation needs besides: 24.5 GiB in the usual way and 21.4 GiB where every file is made once (Korean, the largest).
++ROOM = 25 << 30
++
++
++def further_names(root, work):
++    """Can the preparation give the files of the game further names, below folders with long names? If not, every file has to be made
++    once where it stays. root: the installation, work: a folder in it that exists"""
++    return len(str(Path(root).absolute())) <= LONGEST_ROOT and hard_links(work)
+diff --git a/tools/launcher-python/test_backend.py b/tools/launcher-python/test_backend.py
+index 569cd02..90638d1 100644
+--- a/tools/launcher-python/test_backend.py
++++ b/tools/launcher-python/test_backend.py
+@@ -6,7 +6,8 @@ import re
+ import tempfile
+ import unittest
+ from unittest.mock import patch
+-from backend import Backend, localized, sha, update_plan
++import zipfile
++from backend import Backend, VERSION, localized, sha, update_plan
+ 
+ STATUS = json.loads((Path(__file__).parents[1] / 'dist/content/STATUS.json').read_text(encoding='utf-8'))
+ 
+@@ -229,6 +230,18 @@ class BackendTests(unittest.TestCase):
+         self.assertLess(calls.index('language-install'), calls.index('launch'))
+         self.assertFalse(backend.busy)
+ 
++    def test_release_is_read_before_the_way_of_playing_is_chosen(self):
++        """Another folder forgets the release, and only the release tells that English needs a text pack."""
++        backend, _, calls = self.fixture()
++        release = dict(backend.manifest, locale_packs={'en-US': dict(
++            file='Macross30-text-en-US-0.3.1.zip', bytes=1, sha256='a'*64, manifest_sha256='b'*64)})
++        backend.manifest = None
++        backend.check = lambda: setattr(backend, 'manifest', release)
++        with patch.object(backend, 'play_portable') as portable:
++            backend.play()
++        portable.assert_called_once_with()
++        self.assertNotIn('launch', calls)
++
+     def test_decline_and_closed(self):
+         backend, installed, calls = self.fixture()
+         backend.confirm = lambda data: False
+@@ -299,6 +312,93 @@ class BackendTests(unittest.TestCase):
+         self.assertEqual(backend.config['folder'], replacement)
+         self.assertEqual(backend.config['iso'], 'replacement.iso')
+ 
++    def stopping_installer(self, folder):
++        entry = folder/'install_prebuilt.ps1'
++        entry.write_text('param($Root,$Payload,$Language,$Iso,$Program,$ReleaseVersion)\n'
++                         '1..300 | ForEach-Object { "[$_/300] data/disc/BGM$_.AT3: ok (iso, 472,480 bytes)" }\n'
++                         "throw 'Language data preparation failed'\n", 'ascii')
++        return entry
++
++    def test_log_of_a_failed_first_installation_stays_readable(self):
++        from contextlib import nullcontext
++        backend, _, _ = self.fixture()
++        entry = self.stopping_installer(Path(backend.config['folder']))
++        root = Path(backend.config['folder'])/'game'
++        root.mkdir()
++        backend.config['folder'] = str(root)
++        def prepare(launcher, root, txn, staged, *options):
++            staged.message('originalPrepare')
++            staged.run_installer(entry, txn, txn, 'original.iso', False, 'ja-JP')
++        with patch.object(Backend, 'prepare_compact_update', prepare), \
++             patch.object(backend, 'verified_original', lambda: nullcontext(('original.iso', b''))):
++            with self.assertRaisesRegex(RuntimeError, 'Language data preparation failed'):
++                backend.play_compact(root, fresh=True)
++        self.assertFalse((root/'.m30-update').exists())
++        self.assertIn('[300/300]', backend.last_log.read_text('utf-8'))
++        self.assertTrue(any('originalPrepare' in line for line in backend.logs))
++
++    def test_stopped_installer_tells_the_reason_and_leaves_its_whole_output(self):
++        backend, _, _ = self.fixture()
++        root = Path(backend.config['folder'])
++        entry = self.stopping_installer(root)
++        with self.assertRaises(RuntimeError) as error:
++            backend.run_installer(entry, root, root, 'original.iso', False, 'ja-JP')
++        self.assertEqual(str(error.exception), 'Language data preparation failed')
++        log = backend.last_log.read_text('utf-8')
++        self.assertIn('[1/300] data/disc/BGM1.AT3: ok', log)
++        self.assertIn('FullyQualifiedErrorId', log)
++
++    def test_failure_is_written_to_the_launcher_log(self):
++        backend, _, _ = self.fixture()
++        backend.message('originalPrepare')
++        try:
++            raise ValueError('The ISO holds other data')
++        except ValueError as error:
++            backend.record_failure(error)
++        text = (backend.config_path.parent/'logs/launcher.log').read_text('utf-8')
++        self.assertIn('originalPrepare', text)
++        self.assertIn('ValueError: The ISO holds other data', text)
++        self.assertIn('in test_failure_is_written_to_the_launcher_log', text)
++        self.assertEqual('\n'.join(backend.logs), text)
++
++    def test_logs_can_be_exported_before_a_game_is_installed(self):
++        backend, _, _ = self.fixture()
++        home = Path(backend.config['folder'])
++        backend.config['folder'] = str(home/'not made yet')
++        (home/'logs').mkdir()
++        (home/'logs/game-prepare.log').write_text('CreateHardLink failed (1): '+str(home/'not made yet'/'ICON0.PNG')+'\n', 'utf-8')
++        backend.record_failure(ValueError('stopped in '+str(Path.home()/'Games')))
++        with patch('backend.os.startfile', create=True) as opened:
++            archive = backend.export_game_logs()
++        opened.assert_called_once_with(str(archive.parent))
++        self.assertFalse((home/'not made yet').exists())
++        with zipfile.ZipFile(archive) as z:
++            self.assertEqual(sorted(z.namelist()), ['launcher/game-prepare.log', 'launcher/launcher.log', 'launcher/report-info.json'])
++            self.assertIn('CreateHardLink failed (1): <LOCAL>', z.read('launcher/game-prepare.log').decode('utf-8'))
++            self.assertNotIn(str(Path.home()), z.read('launcher/launcher.log').decode('utf-8'))
++            info = json.loads(z.read('launcher/report-info.json'))
++        self.assertEqual(info['launcher_version'], VERSION)
++        self.assertEqual(info['game_language'], 'en-US')
++        self.assertEqual(info['folder_letters'], len(str(home/'not made yet')))
++        self.assertTrue(info['file_system'])
++        self.assertGreater(info['free_gb'], 0)
++
++    def test_exported_game_logs_include_those_of_the_launcher(self):
++        backend, _, _ = self.fixture()
++        root = Path(backend.config['folder'])
++        (root/'tools').mkdir()
++        (root/'tools/collect-logs.ps1').write_text('''param([switch]$NoOpen)
++Add-Type -AssemblyName System.IO.Compression.FileSystem
++$reports=Join-Path (Split-Path $PSScriptRoot) 'bug-reports'; New-Item -ItemType Directory $reports | Out-Null
++$zip=[IO.Compression.ZipFile]::Open((Join-Path $reports 'Macross30-logs-1.zip'),'Create')
++$zip.CreateEntry('report-info.json').Open().Dispose(); $zip.Dispose()
++''', 'ascii')
++        backend.record_failure(ValueError('stopped'))
++        with patch('backend.os.startfile', create=True):
++            archive = backend.export_game_logs()
++        with zipfile.ZipFile(archive) as z:
++            self.assertEqual(sorted(z.namelist()), ['launcher/launcher.log', 'launcher/report-info.json', 'report-info.json'])
++
+     def test_selection_only_changes_settings(self):
+         backend, installed, calls = self.fixture()
+         backend.settings(game_language='ko-KR')
+diff --git a/tools/launcher-python/test_compact_language.py b/tools/launcher-python/test_compact_language.py
+new file mode 100644
+index 0000000..54552e7
+--- /dev/null
++++ b/tools/launcher-python/test_compact_language.py
+@@ -0,0 +1,40 @@
++import hashlib
++from pathlib import Path
++import tempfile
++import unittest
++
++import backend            # lays the folders of the shared tools into the module path
++import compact_language
++
++FAILING_INSTALLER = '''namespace MacrossDist { public static class Installer {
++    public static int Run(string payload, string target, string plan, string iso, string mode, bool yes, string answer, string id) {
++        System.Console.WriteLine("[1/2] data/disc/PS3_GAME/ICON0.PNG: ok (iso, 4 bytes)");
++        throw new System.IO.IOException("The ISO holds other data");
++} } }'''
++
++
++class CompactLanguageTests(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory(prefix='macross-language-test-')
++        self.addCleanup(temporary.cleanup)
++        self.root = Path(temporary.name)/'game'
++        self.work = Path(temporary.name)/'work'
++        for folder in (self.root, self.work):
++            folder.mkdir()
++
++    def test_failed_language_change_tells_the_reason(self):
++        plan = b'iso\tdata/disc/PS3_GAME/ICON0.PNG\t4\t' + b'0'*64 + b'\tPS3_GAME/ICON0.PNG\t\n'
++        payload = self.work/'payload'
++        (payload/'plans').mkdir(parents=True)
++        (payload/'plans/en-US.tsv').write_bytes(plan)
++        (payload/'DistInstaller.cs').write_text(FAILING_INSTALLER, 'ascii')
++        row = dict(plan_sha256=hashlib.sha256(plan).hexdigest(), data_id='0123456789abcdef')
++        with self.assertRaises(RuntimeError) as error:
++            compact_language.prepare_view(self.root, self.work, payload, 'en-US', row, 'original.iso', backend.Backend('unused', self.work/'settings.json'))
++        self.assertIn('The ISO holds other data', str(error.exception).splitlines()[0])
++        self.assertNotIn('[1/2]', str(error.exception))
++        self.assertNotIn('FullyQualifiedErrorId', str(error.exception))
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/test_direct_install.py b/tools/launcher-python/test_direct_install.py
+new file mode 100644
+index 0000000..8b6189f
+--- /dev/null
++++ b/tools/launcher-python/test_direct_install.py
+@@ -0,0 +1,242 @@
++"""Installations on a drive that cannot give a file two names (exFAT memory cards) and in folders with a long path."""
++from contextlib import contextmanager
++import json
++import os
++from pathlib import Path
++import tempfile
++import unittest
++from unittest.mock import patch
++import zipfile
++
++import backend
++import compact_install as compact
++import compact_language
++import iso_service
++import prebuilt_finalize
++import small_game
++import storage
++from small_game import ELF, PACK, SmallGame, digest, gop, packs
++
++
++@contextmanager
++def memory_card():
++    """A drive where a file has one name only. Its file numbers are not known to tell two files apart: here all files have the same one."""
++    def no_links(*args, **options):
++        raise OSError(1, 'Incorrect function')
++    def samefile(first, second):
++        return bool(os.stat(first) and os.stat(second))
++    with patch.object(os, 'link', no_links), patch.object(os.path, 'samestat', lambda first, second: True), patch.object(os.path, 'samefile', samefile):
++        yield
++
++
++class TextPackTests(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory(prefix='macross-direct-')
++        self.addCleanup(temporary.cleanup)
++        self.root = Path(temporary.name)
++
++    def write(self, folder, files):
++        for name, data in files.items():
++            path = self.root/folder/name
++            path.parent.mkdir(parents=True, exist_ok=True)
++            path.write_bytes(data)
++        return self.root/folder
++
++    def test_text_and_pictures_are_written_into_the_files_themselves(self):
++        import pack_vfs
++        picture = small_game.dds(9)
++        images = json.dumps(dict(schema=1, images=[dict(file='title.dds', name='title.dds', source_sha256=digest(small_game.dds(1)))])).encode()
++        pack = self.write('pack', {'pack.json': b'{}', 'gop/menu.gop': gop('Commencer', 'Options'), 'images/title.dds': picture, 'images/images.json': images})
++        doc = dict(locale='fr-FR', base_locale='en-US', resources=dict(gop_overlay='gop', image_overlay='images'), proofs=[], source_guards=[])
++        base = self.write('base', {'vfs/' + PACK + name: data for name, data in packs().items()})
++        (base/'state/hdd0/game').mkdir(parents=True)
++        view, _ = pack_vfs.materialize_pack_vfs(self.root, doc, pack, dict(locale='en-US', vfs=base/'vfs', state=base/'state'), pack/'gop')
++        direct = self.write('direct', packs())
++        changed = pack_vfs.patch_in_place(direct, doc, pack, self.root/'proof')
++        self.assertEqual({p.name: digest(p.read_bytes()) for p in direct.iterdir()}, {p.name: digest(p.read_bytes()) for p in (view/PACK).iterdir()})
++        self.assertEqual(sorted(p.name for p in changed), ['DATA.DAT', 'PACK.IDX', 'data2.dat'])
++        self.assertEqual((direct/'FILESET1.DAT').read_bytes(), packs()['FILESET1.DAT'])
++
++
++class DirectTests(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory(prefix='macross-direct-')
++        self.addCleanup(temporary.cleanup)
++        self.folder = Path(temporary.name)
++        self.game = SmallGame(self.folder/'card')
++        def bridge(launcher, operation, archive=None, **more):
++            """The helper: it unpacks the packages."""
++            if operation == 'stopped':
++                return {}
++            if operation == 'inspect':
++                return dict(core_ready=False, language_ready=False, runtime_status=0, language_status=0, program=None)
++            folder = {'extract': '.local-build/program-0123456789abcdef', 'extract-language': '.local-build/language-packages/data-0'}[operation]
++            with zipfile.ZipFile(archive) as package:
++                package.extractall(Path(launcher.config['folder'])/folder)
++            return dict(path=str(Path(launcher.config['folder'])/folder/os.path.commonprefix(package.namelist()).strip('/')))
++        for replaced in (*(patch.object(module, 'ORIGINAL_SHA256', digest(ELF)) for module in (compact_language, prebuilt_finalize)),
++                         patch.object(iso_service, 'ORIGINAL_ELF', digest(ELF)), patch.object(backend.Backend, 'bridge', bridge)):
++            replaced.start()
++            self.addCleanup(replaced.stop)
++
++    def launcher(self, game, folder, locale, **options):
++        result = backend.Backend('unused', self.folder/'settings'/folder.name/'settings.json', **dict(dict(channel_dir=game.folder/'channel'), **options))
++        result.config.update(folder=str(folder), iso=str(game.iso), game_language=locale, ui_language='en')
++        result.manifest = game.manifest
++        return result
++
++    def change(self, game, root, locale):
++        """Change the language of an installation as prepare_compact_update does it."""
++        txn = root/'.m30-update'
++        txn.mkdir()
++        (txn/'owned').write_bytes(compact.UPDATE_OWNER)
++        channel, rows = game.folder/'channel', game.manifest
++        archives = dict(base=channel/rows['language_packs']['en-US']['file'])
++        if locale != 'en-US':
++            archives['text'] = channel/rows['locale_packs'][locale]['file']
++        compact_language.prepare(root, txn, self.launcher(game, txn/'p', locale), rows, locale, 'en-US', archives)
++        compact.recover_update(root)
++
++    def files(self, root):
++        """-> checksums of all files, the receipt without the identity of the program package"""
++        found = {path.relative_to(root).as_posix(): digest(path.read_bytes()) for path in root.rglob('*') if path.is_file() and path.name != 'runner.lock'}
++        del found[compact.RECEIPT]
++        record = json.loads((root/compact.RECEIPT).read_bytes())
++        del record['program']
++        return found, record
++
++    def test_language_change_without_hard_links_makes_the_same_game(self):
++        for locale in 'en-US', 'fr-FR':
++            with self.subTest(locale):
++                usual, direct = self.folder/locale/'usual', self.folder/locale/'direct'
++                with patch.object(SmallGame, 'links', True):
++                    disk = SmallGame(self.folder/'disk')
++                disk.japanese_installation(usual)
++                self.change(disk, usual, locale)
++                self.game.japanese_installation(direct)
++                with memory_card():
++                    self.change(self.game, direct, locale)
++                self.assertEqual(self.files(direct), self.files(usual))
++                self.assertEqual({path.stat().st_nlink for path in direct.rglob('*') if path.is_file()}, {1})
++                state = compact.status(direct, self.game.manifest, locale)
++                self.assertEqual((state['core_ready'], state['runtime_status'], state['language_status']), (True, 2, 2))
++
++    def test_language_change_in_a_folder_with_a_long_path(self):
++        root = self.folder/('g'*(110 - len(str(self.folder))))
++        with patch.object(SmallGame, 'links', True):
++            game = SmallGame(self.folder/'disk')
++        game.japanese_installation(root)
++        self.change(game, root, 'fr-FR')
++        state = compact.status(root, game.manifest, 'fr-FR')
++        self.assertEqual((state['core_ready'], state['runtime_status'], state['language_status']), (True, 2, 2))
++        self.assertEqual((root/'data/disc'/PACK/'data2.dat').read_bytes(), packs(text='Begin', picture=small_game.dds(9))['data2.dat'])
++
++    def test_first_installation_without_hard_links(self):
++        for locale in 'ja-JP', 'en-US', 'fr-FR':
++            with self.subTest(locale):
++                root, changed = self.folder/locale/'new', self.folder/locale/'changed'
++                root.mkdir(parents=True)
++                (root/'USAGE.txt').write_bytes(b'from the archive of the launcher')
++                self.game.japanese_installation(changed)
++                with memory_card():
++                    self.assertTrue(self.launcher(self.game, root, locale).play_compact(root, prepare_only=True, fresh=True))
++                    if locale != 'ja-JP':
++                        self.change(self.game, changed, locale)
++                state = compact.status(root, self.game.manifest, locale)
++                self.assertEqual((state['core_ready'], state['runtime_status'], state['language_status']), (True, 2, 2))
++                self.assertEqual({path.stat().st_nlink for path in root.rglob('*') if path.is_file()}, {1})
++                for name in 'USAGE.txt', '.local-build/original-iso.sha256.dpapi', '.local-build/ui-language.txt':
++                    (root/name).unlink()
++                # A change of the language keeps the names of the files as they were.
++                self.assertEqual(*(json.loads(json.dumps(self.files(folder)).casefold()) for folder in (root, changed)))
++
++    def folder_of(self, letters):
++        root = self.folder/('g'*(letters - len(str(self.folder)) - 1))
++        root.mkdir()
++        self.assertEqual(len(str(root)), letters)
++        return root
++
++    def test_the_longest_folder_for_an_installation(self):
++        root = self.folder_of(storage.LONGEST_DIRECT_ROOT)
++        self.assertTrue(self.launcher(self.game, root, 'fr-FR').play_compact(root, prepare_only=True, fresh=True))
++        self.assertEqual(compact.status(root, self.game.manifest, 'fr-FR')['language_status'], 2)
++
++    def refused(self, root, locale='fr-FR', *, play=lambda launcher: launcher.play_compact(launcher.config['folder'], prepare_only=True, fresh=True)):
++        """-> why the launcher does not install here. It has to tell that before it reads the disc, asks or downloads."""
++        events = []
++        before = sorted(root.rglob('*'))
++        launcher = self.launcher(self.game, root, locale, emit=events.append, confirm=lambda question: self.fail('asked'))
++        launcher.config['folder'] = Path(launcher.config['folder'])
++        with self.assertRaises(ValueError) as caught:
++            play(launcher)
++        self.assertEqual([event for event in events if event.get('key') == 'originalIsoChecking'], [])
++        self.assertEqual([path for path in sorted(root.rglob('*')) if path.name != 'runner.lock' and path != root/'play'], before)
++        return str(caught.exception)
++
++    def test_too_long_folder_is_told_before_the_work(self):
++        root = self.folder_of(storage.LONGEST_DIRECT_ROOT + 1)
++        self.assertEqual(self.refused(root), 'The path of the installation folder is too long (131 characters). Choose a folder with at most 130 characters.')
++
++    def test_missing_space_is_told_before_the_work(self):
++        root = self.folder/'new'
++        root.mkdir()
++        with patch.object(storage, 'free', return_value=(24 << 30) + 1):
++            self.assertRegex(self.refused(root), r'^The installation needs 25\.0 GB of free space, but the selected drive has only 24\.0 GB left\.')
++
++    def test_an_encrypted_disc_needs_space_for_its_decrypted_copy(self):
++        root = self.folder/'new'
++        root.mkdir()
++        with patch.object(small_game, 'ELF', b'\x12\x34\x56\x78' + ELF[4:]):
++            self.game.write('disc/game.iso', small_game.iso({name: small_game.ELF if name.endswith('EBOOT.BIN') else data for name, data in self.game.disc.items()}))
++        size = self.game.iso.stat().st_size
++        with patch.object(storage, 'free', return_value=(25 << 30) + size - 1):
++            self.assertIn('of free space', self.refused(root))
++
++    def test_an_installation_of_the_old_kind_cannot_go_on_without_hard_links(self):
++        for locale in 'ja-JP', 'fr-FR':
++            with self.subTest(locale), memory_card():
++                root = self.folder/locale
++                (root/'bin').mkdir(parents=True)         # an earlier launcher stopped here
++                message = self.refused(root, locale, play=lambda launcher: launcher.play())
++                self.assertRegex(message, r'^The earlier installation in this folder cannot be continued on this drive')
++
++    def test_the_program_of_an_old_kind_is_updated_without_hard_links(self):
++        root = self.folder/'old'
++        (root/'bin').mkdir(parents=True)
++        launcher = self.launcher(self.game, root, 'ja-JP')
++        ready = dict(core_ready=True, language_ready=True, runtime_status=1, language_status=2, program=None)
++        with memory_card(), patch.object(backend.Backend, 'bridge', lambda launcher, operation, **more: dict(ready)), \
++                patch.object(backend.Backend, 'obtain_program', side_effect=InterruptedError('the update began')), self.assertRaises(InterruptedError):
++            launcher.play(prepare_only=True)
++
++    def test_the_check_of_the_files_shows_how_far_it_is(self):
++        root, events = self.folder/'new', []
++        root.mkdir()
++        with memory_card():
++            self.launcher(self.game, root, 'ja-JP', emit=events.append).play_compact(root, prepare_only=True, fresh=True)
++        made = max(i for i, event in enumerate(events) if event['type'] == 'install-line')
++        after = [(event.get('key'), event.get('percent')) for event in events[made+1:] if event['type'] in ('progress', 'transfer')]
++        self.assertEqual(after[0], ('checkingInstall', None))
++        percent = [value for _, value in after if value is not None]
++        self.assertEqual(percent.count(100), 2)         # the files of the disc, then the second copies of some of them
++        self.assertEqual([b for a, b in zip(percent, percent[1:]) if b < a], [0])
++
++    def test_first_installation_asks_once_before_the_downloads(self):
++        root, questions = self.folder/'new', []
++        root.mkdir()
++        (self.game.folder/'channel/STATUS.json').write_text(json.dumps(dict(schema_version=1, closed=False, default_language='ko', announcements=[], patch_notes=[])))
++        def answer(question):
++            questions.append((question['plan'], [row['file'] for row in question['artifacts']]))
++            return len(questions) == 2
++        launcher = self.launcher(self.game, root, 'fr-FR', confirm=answer, channel_dir=None,
++                                 opener=lambda request, timeout: (self.game.folder/'channel'/request.full_url.split('?')[0].rsplit('/', 1)[1]).open('rb'))
++        with memory_card():
++            self.assertIsNone(launcher.play_compact(root, prepare_only=True, fresh=True))
++            self.assertFalse((root/'bin').exists() or (root/'.m30-update').exists())
++            self.assertTrue(launcher.play_compact(root, prepare_only=True, fresh=True))
++        self.assertEqual(questions, [(dict(core=True, language=True), ['Macross30-language-en-US-0.4.0.zip', 'Macross30-text-fr-FR-0.6.0.zip'])]*2)
++        self.assertEqual(compact.status(root, self.game.manifest, 'fr-FR')['language_status'], 2)
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/test_install_maintenance.py b/tools/launcher-python/test_install_maintenance.py
+index 94a9f0d..6de86ab 100644
+--- a/tools/launcher-python/test_install_maintenance.py
++++ b/tools/launcher-python/test_install_maintenance.py
+@@ -85,6 +85,26 @@ class CleanupSafetyTests(unittest.TestCase):
+         self.assertFalse(compact.new_install(self.root))
+         self.assertEqual(save_backup.protect(self.base/'new',self.auto,None,{}),[])
+ 
++    def test_files_of_the_player_do_not_make_a_folder_an_installation(self):
++        folder = self.base/'unpacked'
++        (folder/'photos').mkdir(parents=True)
++        for name in ('Macross30Launcher.exe','USAGE.txt','Macross30Launcher (1).exe','photos/one.jpg'):
++            (folder/name).write_bytes(b'')
++        self.assertTrue(compact.new_install(folder))
++        for name in ('bin/Macross30Recompiled.exe','data/languages/ja-JP/x','localization/installed-packs/x','native/x',
++                     'tools/x','firmware/x','release-profile.json','Macross30.cmd','play/gamedata/save',
++                     '.local-build/compact.json','.local-build/downloads/x.zip'):
++            with self.subTest(name):
++                file = folder/name
++                file.parent.mkdir(parents=True,exist_ok=True)
++                file.write_bytes(b'')
++                self.assertFalse(compact.new_install(folder))
++                file.unlink()
++                while file.parent != folder:
++                    file = file.parent
++                    file.rmdir()
++        self.assertTrue(compact.new_install(folder))
++
+     def test_prune_requires_confirmation_and_keeps_the_active_game(self):
+         obsolete_name = '.local-build/downloads/'+'a'*64+'.zip'
+         obsolete = self.root/obsolete_name
+diff --git a/tools/launcher-python/test_installer_log.py b/tools/launcher-python/test_installer_log.py
+new file mode 100644
+index 0000000..4e6fe0a
+--- /dev/null
++++ b/tools/launcher-python/test_installer_log.py
+@@ -0,0 +1,60 @@
++import unittest
++
++import installer_log
++
++LINK = r'D:\Macross30-launcher-0.4.2\.m30-update\p\data\languages\ja-JP\data\hdd0\game\BLJS10184_INSTALL\ICON0.PNG'
++PROGRESS = ['BOOT_STAGE 5/7 Preparing original game data',
++            '[217/227] data/disc/PS3_GAME/USRDIR/DATA/PACK/movie.dat: ok (iso, 760,508,496 bytes) total 16.0 GB, 1,181 MB/s',
++            '[218/227] data/disc/PS3_GAME/USRDIR/DATA/PACK/pack.idx: ok (iso, 2,695,864 bytes) total 16.0 GB, 1,181 MB/s']
++
++
++def powershell(message, position, encoding, width=119):
++    """Windows PowerShell breaks the message of an error that it writes to a pipe after 119 cells, also within a word."""
++    rows = [[]]
++    for char in message:
++        if installer_log.cells(''.join(rows[-1]) + char) > width:
++            rows.append([])
++        rows[-1].append(char)
++    rows = [''.join(row) for row in rows] + [position, '+ $problems=[MacrossDist.Installer]::Run($Payload,$Target,$Plan,$Iso,\'i ...',
++            '+ ~~~~~~~~~~~~~~', '    + CategoryInfo          : NotSpecified: (:) [], ParentContainsErrorRecordException',
++            '    + FullyQualifiedErrorId : IOException', ' ']
++    return [row.encode(encoding) for row in rows]
++
++
++class InstallerLogTests(unittest.TestCase):
++    def read(self, rows, codepage):
++        return list(installer_log.lines([row + b'\r\n' for row in rows], codepage))
++
++    def failed(self, message, position, encoding):
++        """What the preparation of the game data writes when it stops."""
++        return self.read([row.encode() for row in PROGRESS] + powershell(message, position, encoding) +
++            [row.encode() for row in ('Traceback (most recent call last):',
++             '  File "D:\\x\\language_views.py", line 180, in <module>', '    main()', '    ~~~~^^',
++             "subprocess.CalledProcessError: Command '['powershell.exe', '-File', 'x.ps1']' returned non-zero exit status 1.")] +
++            powershell('Language data preparation failed', position, encoding), encoding)
++
++    def test_the_first_error_is_found_behind_the_progress(self):
++        for message, position, encoding in (
++                ('Exception calling "Run" with "8" argument(s): "CreateHardLink failed (1): '+LINK+'"',
++                 r'At D:\x\install-language-view.ps1:5 char:1', 'cp437'),
++                ('"8"개의 인수가 있는 "Run"을(를) 호출하는 동안 예외가 발생했습니다. "CreateHardLink failed (1): '+LINK+'"',
++                 r'위치 D:\x\install-language-view.ps1:5 문자:1', 'cp949'),
++                ('"8" 個の引数を指定して "Run" を呼び出し中に例外が発生しました: "CreateHardLink failed (1): '+LINK+'"',
++                 r'発生場所 D:\x\install-language-view.ps1:5 文字:1', 'cp932')):
++            with self.subTest(encoding):
++                text = self.failed(message, position, encoding)
++                self.assertEqual(text[:3], PROGRESS)
++                self.assertEqual(installer_log.reason(text), message+'\nLanguage data preparation failed')
++
++    def test_an_error_of_a_python_step_is_kept(self):
++        text = PROGRESS + ['Traceback (most recent call last):', '  File "x.py", line 3, in <module>',
++                           'ValueError: Prepared ISO hash mismatch']
++        self.assertEqual(installer_log.reason(text), 'ValueError: Prepared ISO hash mismatch')
++
++    def test_a_step_that_ends_without_a_word_shows_where_it_was(self):
++        self.assertEqual(installer_log.reason(PROGRESS), PROGRESS[-1])
++        self.assertEqual(installer_log.reason([]), '')
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/test_ps3_resources.py b/tools/launcher-python/test_ps3_resources.py
+index 9659861..68aa8b8 100644
+--- a/tools/launcher-python/test_ps3_resources.py
++++ b/tools/launcher-python/test_ps3_resources.py
+@@ -4,7 +4,7 @@ import tempfile
+ import unittest
+ from pathlib import Path
+ 
+-from ps3_resources import item_balance
++from ps3_resources import item_balance, _balance_bundle
+ 
+ 
+ def fixture(padding=0):
+@@ -52,6 +52,25 @@ class BalanceTest(unittest.TestCase):
+                 for first in (0x1600, 0x1960):
+                     self.assertEqual(struct.unpack_from('>I', out, start+first+72*i+28)[0], power)
+ 
++    def test_combat_bundle(self):
++        import zlib
++        for padding in (0, 16):
++            for compressed in (False, True):
++                data = fixture(padding)
++                stored = zlib.compress(data) if compressed else data
++                header = struct.pack('<4s3I', b'FSTS', 1, 16, 32)
++                entry = struct.pack('<4I', 0, 64, len(data), len(stored) if compressed else 0)
++                prefix = (header + entry + b'data/gop/gop_item.gop\0').ljust(64, b'\0')
++                original = prefix + stored + b'neighbor'
++                out = _balance_bundle(original)
++                offset, length, packed = struct.unpack_from('<3I', out, 20)
++                self.assertEqual(packed, 0)
++                self.assertEqual(out[offset:offset+length], self.apply(data))
++                self.assertEqual(out[64+len(stored):64+len(stored)+8], b'neighbor')
++                self.assertEqual(_balance_bundle(out), out)
++                self.assertIsNone(_balance_bundle(original[:70]))
++                self.assertIsNone(_balance_bundle(original.replace(b'gop_item', b'gop_test')))
++
+     def test_skip_invalid_or_custom(self):
+         for pos in (24, 48, 52, -0x1b00+0x1600+28):
+             data = fixture()
+diff --git a/tools/launcher-python/test_storage.py b/tools/launcher-python/test_storage.py
+new file mode 100644
+index 0000000..1ff56d0
+--- /dev/null
++++ b/tools/launcher-python/test_storage.py
+@@ -0,0 +1,47 @@
++import os
++from pathlib import Path
++import tempfile
++import unittest
++from unittest.mock import patch
++
++import storage
++
++
++class StorageTests(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory(prefix='macross-storage-test-')
++        self.addCleanup(temporary.cleanup)
++        self.folder = Path(temporary.name)
++
++    def test_drive_of_a_folder_that_is_not_made_yet(self):
++        future = self.folder/'a'/'b'
++        self.assertEqual(storage.file_system(future), storage.file_system(self.folder))
++        self.assertRegex(storage.file_system(future), r'^\w+$')
++        self.assertGreater(storage.free(future), 0)
++        self.assertFalse(future.exists())
++
++    def test_missing_drive_is_an_error_and_not_an_endless_search(self):
++        with patch('pathlib.Path.exists', return_value=False), self.assertRaises(FileNotFoundError):
++            storage.free('Q:/games/macross')
++
++    def test_hard_links_are_tried_and_leave_nothing(self):
++        self.assertTrue(storage.hard_links(self.folder))
++        with patch('storage.os.link', side_effect=OSError(1, 'Incorrect function')):
++            self.assertFalse(storage.hard_links(self.folder))
++        self.assertEqual(os.listdir(self.folder), [])
++
++
++    def test_further_names_need_links_and_a_short_path(self):
++        root = self.folder/'game'
++        root.mkdir()
++        self.assertTrue(storage.further_names(root, root))
++        with patch.object(storage.os, 'link', side_effect=OSError(1, 'Incorrect function')):
++            self.assertFalse(storage.further_names(root, root))
++        self.assertEqual(list(root.iterdir()), [])
++        for letters, possible in (storage.LONGEST_ROOT, True), (storage.LONGEST_ROOT + 1, False):
++            name = 'C:/' + 'g'*(letters - 3)
++            self.assertEqual(storage.further_names(name, root), possible, letters)
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/test_window_texts.py b/tools/launcher-python/test_window_texts.py
+new file mode 100644
+index 0000000..e373f01
+--- /dev/null
++++ b/tools/launcher-python/test_window_texts.py
+@@ -0,0 +1,52 @@
++"""What the window shows about the installation and about a failure, without creating a window."""
++from pathlib import Path
++import queue
++from types import SimpleNamespace
++import unittest
++from unittest.mock import Mock
++
++from app import Launcher, installed_text
++from backend import Backend
++from i18n import TEXT
++
++BRIDGE = Path(__file__).with_name('bridge.exe')
++
++
++class WindowTextTests(unittest.TestCase):
++    def test_folder_without_a_game_is_named_in_the_language_of_the_window(self):
++        for language, missing, older in (('ko', '미설치', '이전 배포본'), ('en', 'Not installed', 'Older installation'),
++                                         ('ja', '未導入', '旧配布版')):
++            words = TEXT[language]
++            self.assertEqual(installed_text(words, {}), missing)
++            self.assertEqual(installed_text(words, {'installed_version': ''}), missing)
++            self.assertEqual(installed_text(words, {'installed_version': '설치 안 됨'}), missing)     # the answer of the helper
++            self.assertEqual(installed_text(words, {'installed_version': '이전 배포본'}), older)
++            self.assertEqual(installed_text(words, {'installed_version': '0.6.0'}), '0.6.0')
++            self.assertEqual(installed_text(words, {'installed_version': 'local'}), 'local')
++
++    def test_failure_of_an_operation_is_kept_for_a_report(self):
++        problem = RuntimeError('Language data preparation failed')
++        backend = SimpleNamespace(workspace_root=None, record_failure=Mock())
++        ui = SimpleNamespace(worker_active=False, backend=backend, events=queue.Queue(), render=Mock())
++        Launcher.run(ui, Mock(side_effect=problem))
++        self.assertEqual(ui.events.get(timeout=5), {'type': 'failure', 'detail': str(problem)})
++        self.assertEqual(ui.events.get(timeout=5), {'type': 'worker-done'})
++        backend.record_failure.assert_called_once_with(problem)
++
++    @unittest.skipUnless(BRIDGE.is_file(), 'bridge.exe is not built')
++    def test_helper_answers_in_the_language_of_the_window(self):
++        import tempfile
++        with tempfile.TemporaryDirectory() as folder:
++            plan = Path(folder)/'plan.json'
++            plan.write_text('{"target": "C:/elsewhere/other.exe"}', 'ascii')
++            for language, expected in (('ko', '런처 업데이트 계획의 경로가 잘못됐습니다.'), ('en', 'Invalid launcher update paths.'),
++                                       ('ja', 'ランチャー更新のパスが正しくありません。')):
++                backend = Backend(BRIDGE, Path(folder)/'settings.json')
++                backend.config.update(folder=folder, ui_language=language)
++                with self.subTest(language), self.assertRaises(RuntimeError) as error:
++                    backend.bridge('self-update', plan=str(plan))
++                self.assertIn(expected, str(error.exception))
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/version.txt b/tools/launcher-python/version.txt
+index 2b7c5ae..17b2ccd 100644
+--- a/tools/launcher-python/version.txt
++++ b/tools/launcher-python/version.txt
+@@ -1 +1 @@
+-0.4.2
++0.4.3
+diff --git a/tools/play/pack_vfs.py b/tools/play/pack_vfs.py
+index 0b9f670..0db61be 100644
+--- a/tools/play/pack_vfs.py
++++ b/tools/play/pack_vfs.py
+@@ -47,15 +47,85 @@ def _verify_cached(cache,key,*,retiring=False):
+     return present
+ 
+ 
++def overlay_changes(src,overlay):
++    """Read the texts and the font of a pack and check them against the English files in src. -> changes for write_overlay"""
++    from build_russian_pack import packfile
++    from stage_gop_primary_mirrors import pidx,read_payload,fsts_entries
++    from gop_strings import parse
++    from audit_runtime_font import read_font
++    _,rows,archives=pidx(packfile(src,'PACK.IDX'))
++    replacements={};expected={}
++    for p in sorted(overlay.iterdir()):
++        if p.name in ('font_j24x24.abf','font_j24x24_0.dds'):continue
++        if not p.is_file() or p.suffix!='.gop':raise ValueError('Unsupported GOP overlay payload: '+p.name)
++        matches=[r for r in rows if r['name']==p.name]
++        if not matches:raise ValueError('Unknown GOP resource: '+p.name)
++        before=read_payload(packfile(src,matches[0]['pack']),matches[0])[0]
++        after=p.read_bytes();a,b=parse(before),parse(after)
++        if len(a)!=len(b) or any(x['metadata']!=y['metadata'] or x['metadata'] and x['text']!=y['text'] for x,y in zip(a,b)):
++            raise ValueError('GOP identity/metadata changed: '+p.name)
++        # Builder accepts only a reflow of the same string section.
++        from build_russian_pack import rebuild_gop
++        if rebuild_gop(before,{y['index']:y['text'] for y in b if not y['metadata']})!=after:
++            raise ValueError('Non-string GOP content changed: '+p.name)
++        replacements[p.name]=after;expected[p.name]=hashlib.sha256(before).hexdigest()
++    if not replacements and not (overlay/'font_j24x24.abf').is_file():raise ValueError('GOP overlay contains neither text nor font resources')
++    resident=next(r for r in archives if r['name']=='resident')
++    entries=fsts_entries(read_payload(packfile(src,resident['pack']),resident)[0])
++    original=next(e['payload'] for e in entries if e['name']=='data/font/font_j24x24.abf')
++    font=(overlay/'font_j24x24.abf').read_bytes() if (overlay/'font_j24x24.abf').exists() else original
++    font_atlases={}
++    if (overlay/'font_j24x24_0.dds').is_file():
++        from pack_font import validate_extension
++        resident=next(r for r in archives if r['name']=='resident')
++        entries=fsts_entries(read_payload(packfile(src,resident['pack']),resident)[0])
++        original_abf=next(e['payload'] for e in entries if e['name']=='data/font/font_j24x24.abf')
++        original_dds=next(e['payload'] for e in entries if e['name']=='data/font/font_j24x24_0.dds')
++        extended_dds=(overlay/'font_j24x24_0.dds').read_bytes()
++        validate_extension(original_abf,original_dds,font,extended_dds)
++        font_atlases['data/font/font_j24x24_0.dds']=extended_dds
++    else:
++        old_common,old_rows,old_atlas=read_font(original);common,new_rows,atlas=read_font(font)
++        if old_common!=common or old_atlas!=atlas or len(old_rows)!=len(new_rows):raise ValueError('Added font glyphs require a verified font atlas')
++        for a,b in zip(old_rows,new_rows):
++            if any(a[k]!=b[k] for k in a if k not in ('advance','bearing_x')):raise ValueError('Font glyph mapping changed')
++    return replacements,expected,font,font_atlases
++
++
++def write_overlay(dest,doc,folder,changes,proof_directory):
++    """Write the checked changes and the pictures of a pack into the files of dest. -> proof, names of the picture files that changed"""
++    from build_russian_pack import patch_pack,private_file,packfile
++    from pack_registry import safe_path
++    def own(path):
++        if path.stat().st_nlink>1:private_file(path)
++    for name in ('DATA.DAT','PACK.IDX'):own(packfile(dest,name))
++    replacements,expected,font,font_atlases=changes
++    proof=patch_pack(dest,replacements,expected,font_payload=font,font_atlases=font_atlases,proof_directory=proof_directory)
++    extra=[]
++    if 'image_overlay' in doc['resources']:
++        from pack_images import plan_images,read_images,write_images
++        writes=plan_images(dest,read_images(safe_path(folder,doc['resources']['image_overlay'])))
++        for path in writes:
++            if path.name.lower() not in ('data.dat','pack.idx'):own(path);extra.append(path.name.lower())
++        write_images(writes)
++    return proof,extra
++
++
++def patch_in_place(pack,doc,folder,proof_directory):
++    """Write a pack into the English files themselves, without a second view of the game. -> the files that it changed"""
++    from build_russian_pack import packfile
++    from pack_registry import safe_path
++    changes=overlay_changes(pack,safe_path(folder,doc['resources']['gop_overlay']))
++    _,extra=write_overlay(pack,doc,folder,changes,proof_directory)
++    return [packfile(pack,name) for name in ('DATA.DAT','PACK.IDX',*extra)]
++
++
+ def materialize_pack_vfs(root,doc,folder,base_profile,overlay):
+     root,folder,overlay=map(Path,(root,folder,overlay))
+     if doc.get('base_locale')!='en-US' or base_profile.get('locale')!='en-US':
+         raise ValueError('GOP overlay v1 requires a proved English base')
+     sys.path.insert(0,str(root/'tools/localization'))
+-    from build_russian_pack import patch_pack,private_file,packfile
+-    from stage_gop_primary_mirrors import pidx,read_payload,fsts_entries
+-    from gop_strings import parse
+-    from audit_runtime_font import read_font
++    from build_russian_pack import packfile
+     from pack_registry import safe_path,digest,create_inherited_stage,overlay_cache
+     cache=overlay_cache(root,doc,digest(folder/'pack.json'))
+     key=cache.name
+@@ -66,54 +136,10 @@ def materialize_pack_vfs(root,doc,folder,base_profile,overlay):
+     cache.parent.mkdir(parents=True,exist_ok=True)
+     stage=create_inherited_stage(cache.parent,'.build-')
+     try:
+-        src=base_profile['vfs']/'PS3_GAME/USRDIR/DATA/PACK'
+-        _,rows,archives=pidx(src/'PACK.IDX')
+-        replacements={};expected={}
+-        for p in sorted(overlay.iterdir()):
+-            if p.name in ('font_j24x24.abf','font_j24x24_0.dds'):continue
+-            if not p.is_file() or p.suffix!='.gop':raise ValueError('Unsupported GOP overlay payload: '+p.name)
+-            matches=[r for r in rows if r['name']==p.name]
+-            if not matches:raise ValueError('Unknown GOP resource: '+p.name)
+-            before=read_payload(packfile(src,matches[0]['pack']),matches[0])[0]
+-            after=p.read_bytes();a,b=parse(before),parse(after)
+-            if len(a)!=len(b) or any(x['metadata']!=y['metadata'] or x['metadata'] and x['text']!=y['text'] for x,y in zip(a,b)):
+-                raise ValueError('GOP identity/metadata changed: '+p.name)
+-            # Builder accepts only a reflow of the same string section.
+-            from build_russian_pack import rebuild_gop
+-            if rebuild_gop(before,{y['index']:y['text'] for y in b if not y['metadata']})!=after:
+-                raise ValueError('Non-string GOP content changed: '+p.name)
+-            replacements[p.name]=after;expected[p.name]=hashlib.sha256(before).hexdigest()
+-        if not replacements and not (overlay/'font_j24x24.abf').is_file():raise ValueError('GOP overlay contains neither text nor font resources')
+-        resident=next(r for r in archives if r['name']=='resident')
+-        entries=fsts_entries(read_payload(packfile(src,resident['pack']),resident)[0])
+-        original=next(e['payload'] for e in entries if e['name']=='data/font/font_j24x24.abf')
+-        font=(overlay/'font_j24x24.abf').read_bytes() if (overlay/'font_j24x24.abf').exists() else original
+-        font_atlases={}
+-        if (overlay/'font_j24x24_0.dds').is_file():
+-            from pack_font import validate_extension
+-            resident=next(r for r in archives if r['name']=='resident')
+-            entries=fsts_entries(read_payload(packfile(src,resident['pack']),resident)[0])
+-            original_abf=next(e['payload'] for e in entries if e['name']=='data/font/font_j24x24.abf')
+-            original_dds=next(e['payload'] for e in entries if e['name']=='data/font/font_j24x24_0.dds')
+-            extended_dds=(overlay/'font_j24x24_0.dds').read_bytes()
+-            validate_extension(original_abf,original_dds,font,extended_dds)
+-            font_atlases['data/font/font_j24x24_0.dds']=extended_dds
+-        else:
+-            old_common,old_rows,old_atlas=read_font(original);common,new_rows,atlas=read_font(font)
+-            if old_common!=common or old_atlas!=atlas or len(old_rows)!=len(new_rows):raise ValueError('Added font glyphs require a verified font atlas')
+-            for a,b in zip(old_rows,new_rows):
+-                if any(a[k]!=b[k] for k in a if k not in ('advance','bearing_x')):raise ValueError('Font glyph mapping changed')
++        changes=overlay_changes(base_profile['vfs']/'PS3_GAME/USRDIR/DATA/PACK',overlay)
+         shutil.copytree(base_profile['vfs'],stage/'vfs',copy_function=os.link)
+         dest=stage/'vfs/PS3_GAME/USRDIR/DATA/PACK'
+-        for name in ('DATA.DAT','PACK.IDX'):private_file(packfile(dest,name))
+-        proof=patch_pack(dest,replacements,expected,font_payload=font,font_atlases=font_atlases,proof_directory=stage/'audit')
+-        extra=[]
+-        if 'image_overlay' in doc['resources']:
+-            from pack_images import plan_images,read_images,write_images
+-            writes=plan_images(dest,read_images(safe_path(folder,doc['resources']['image_overlay'])))
+-            for path in writes:
+-                if path.name.lower() not in ('data.dat','pack.idx'):private_file(path);extra.append(path.name.lower())
+-            write_images(writes)
++        proof,extra=write_overlay(dest,doc,folder,changes,stage/'audit')
+         game_root=Path(base_profile['state'])/'hdd0/game'
+         def copy_state(source,destination):
+             # Original game archives are immutable; saves/settings are private.
