@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2027-01-02T16:30:26.066085+00:00",
+  "updated_at": "2027-01-02T16:41:33.408608+00:00",
   "closed": false,
   "default_language": "ko",
   "message": {
@@ -10,7 +10,7 @@
   },
   "latest": {
     "game": {
-      "version": "0.6.0"
+      "version": "0.6.1"
     },
     "launcher": {
       "version": "0.4.4"
@@ -25,19 +25,19 @@
     },
     "text_packs": {
       "ru-RU": {
-        "version": "0.6.0",
+        "version": "0.6.1",
         "text_revision": "v7"
       },
       "es-ES": {
-        "version": "0.6.0",
+        "version": "0.6.1",
         "text_revision": "v3"
       },
       "en-US": {
-        "version": "0.6.0",
+        "version": "0.6.1",
         "text_revision": "corrections-1980"
       },
       "fr-FR": {
-        "version": "0.6.0",
+        "version": "0.6.1",
         "text_revision": "v2"
       }
     }
@@ -59,6 +59,19 @@
     }
   ],
   "patch_notes": [
+    {
+      "id": "game-0.6.1",
+      "component": "game",
+      "version": "0.6.1",
+      "title": {
+        "ko": "기체 색과 구름 표시, 버튼 입력 누락, 조준 떨림 수정",
+        "en": "Fixed craft colors, clouds, missed button presses and shaking while aiming"
+      },
+      "body": {
+        "ko": "- 기체가 원래보다 너무 밝게(흰색·보라색으로) 보이던 문제를 고쳤습니다.\n- 필드의 구름이 회색 공처럼 보이던 문제를 고쳤습니다. 이 문제를 가리던 \"구름 외곽 부드럽게\" 옵션은 뺐습니다.\n- 일부 적과 목표의 이름이 일본어로 표시되던 문제를 고쳤습니다.\n- 레벨업 표시에 남아 있던 일본어를 번역하고, 글자와 숫자가 겹치던 문제를 고쳤습니다(영어·프랑스어·러시아어·스페인어).\n- L3, △, □ 같은 버튼을 짧게 누르면 가끔 무시되던 문제를 고쳤습니다.\n- 적을 락온하지 않고 조준할 때 기체나 팔이 떨리던 문제를 고쳤습니다.\n- 게임 창을 닫을 때 가끔 오류 창이 뜨던 문제를 고쳤습니다.",
+        "en": "- Fixed craft looking too bright (white or purple) compared with the original.\n- Fixed field clouds looking like gray balls. The option \"Soft cloud edges\", which only hid this, is gone.\n- Fixed some enemy and target names being shown in Japanese.\n- Fixed a Japanese word and labels covering the numbers in the level-up display (English, French, Russian, Spanish).\n- Fixed short presses of buttons such as L3, Triangle and Square sometimes being ignored.\n- Fixed the craft or its arm shaking while aiming without a locked target.\n- Fixed an error window that sometimes appeared when closing the game."
+      }
+    },
     {
       "id": "launcher-0.4.4",
       "component": "launcher",

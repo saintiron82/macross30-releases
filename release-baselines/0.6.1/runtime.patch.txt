@@ -1,0 +1,1047 @@
+diff --git a/native/macross30/level_up_text.h b/native/macross30/level_up_text.h
+new file mode 100644
+index 0000000..8c0f725
+--- /dev/null
++++ b/native/macross30/level_up_text.h
+@@ -0,0 +1,57 @@
++#pragma once
++/* After a level-up the game shows seven values of the pilot in three columns, each as a word, the value and the gain: "Shot 103 (+ 3)".
++ * Function 000DC6F4 makes the three texts and each is drawn at a fixed place, chosen for words of two Japanese characters. The English
++ * program kept the last word in Japanese, and the packs, which were made from the words of the English program, have no record for it.
++ * The places are in the code, but the formats of the two numbers are texts that only this function uses: with more spaces in front of
++ * the numbers there is room for a word of 42 pixels.
++ * The rows are here and not in the packs because a pack with other contents makes the launcher prepare the data of the language again,
++ * which takes minutes and the disc image. tools/tests/test_level_up_text.py checks the widths with the font of each language. */
++#include "runtime_elf_text.h"
++#include <iterator>
++namespace macross_text {
++struct LevelUpRow { uint32_t source, capacity, pointer; const char *old, *text[4]; };
++constexpr const char* kLevelUpLocales[4] = {"en-US", "fr-FR", "ru-RU", "es-ES"};
++constexpr LevelUpRow kLevelUpRows[] = {
++    {0x8FE2D0, 5, 0xABECDC, " %3d", {"    %3d", "    %3d", "     %3d", "    %3d"}},
++    {0x8FE2D8, 8, 0xABECE0, " (+%3d)", {"    (+%d)", "    (+%d)", "    (+%d)", "    (+%d)"}},
++    {0x8FE370, 7, 0xABED1C, "Health", {"Health", "Vitalité", "Выносл.", "Vital."}},
++    {0x8FE378, 7, 0xABED20, "Shot", {"Shot", "Tir", "Стрел.", "Disp."}},
++    {0x8FE380, 7, 0xABED24, "Melee", {"Melee", "CàC", "Ближ.", "CaC"}},
++    {0x8FE388, 7, 0xABED28, "DEF", {"DEF", "DÉF", "Защита", "Def."}},
++    {0x8FE390, 7, 0xABED2C, "Speed", {"Speed", "Vites.", "Скор.", "Veloc."}},
++    {0x8FE398, 7, 0xABED30, "Focus", {"Focus", "Conc.", "Конц.", "Conc."}},
++    {0x8FE3A0, 4, 0xABED34, "魂", {"Spirit", "Esprit", "Дух", "Espír."}},
++};
++
++/* Put the rows of this language in the place of those of the pack. A pack with the last word was made for these places and keeps its own. */
++inline void level_up_rows(std::vector<uint8_t>& pack, const char* locale) {
++    const auto language = std::find_if(std::begin(kLevelUpLocales), std::end(kLevelUpLocales), [&](const char* l) { return locale && !std::strcmp(l, locale); });
++    if (language == std::end(kLevelUpLocales)) return;
++    Cursor c{pack.data(), pack.size()};
++    c.take(40);                                                                       /* the format and its program */
++    uint32_t records = c.u32();
++    c.take(4);
++    std::vector<uint8_t> out(pack.begin(), pack.begin() + 48);
++    const auto number = [&](uint32_t n) { for (int shift = 0; shift < 32; shift += 8) out.push_back(uint8_t(n >> shift)); };
++    for (const LevelUpRow& row : kLevelUpRows) {
++        const std::string text = row.text[language - kLevelUpLocales];
++        for (uint32_t n : {row.source, row.capacity, uint32_t(text.size()), 1u}) number(n);
++        out.insert(out.end(), row.old, row.old + std::strlen(row.old));
++        out.insert(out.end(), row.capacity - std::strlen(row.old), 0);
++        out.insert(out.end(), text.begin(), text.end());
++        number(row.pointer);
++    }
++    for (uint32_t left = records; left; --left) {
++        const uint8_t* record = c.p;
++        const uint32_t source = c.u32(), capacity = c.u32(), length = c.u32(), pointers = c.u32();
++        c.take(capacity), c.take(length), c.take(size_t(pointers) * 4);
++        if (source == std::rbegin(kLevelUpRows)->source) return;
++        if (std::any_of(std::begin(kLevelUpRows), std::end(kLevelUpRows), [&](const LevelUpRow& row) { return row.source == source; })) --records;
++        else out.insert(out.end(), record, c.p);
++    }
++    out.insert(out.end(), c.p, c.p + c.left);                                         /* apply() refuses a pack with more than its records */
++    records += uint32_t(std::size(kLevelUpRows));
++    for (int i = 0; i < 4; ++i) out[40 + i] = uint8_t(records >> 8*i);
++    pack = std::move(out);
++}
++} // namespace macross_text
+diff --git a/native/macross30/main.cpp b/native/macross30/main.cpp
+index 18c27f1..9129f00 100644
+--- a/native/macross30/main.cpp
++++ b/native/macross30/main.cpp
+@@ -61,6 +61,7 @@
+  * around is a Windows problem. */
+ #include <timeapi.h>
+ #endif
++#include "ps3emu/host_exit.h"
+ 
+ /* ---------------------------------------------------------------------------
+  * What the scaffold gives this file
+@@ -686,8 +687,7 @@ static DWORD WINAPI frame_clock(LPVOID)
+                  * Closing only the renderer left the game running invisibly
+                  * and kept the executable locked against the next build. */
+                 fprintf(stderr, "[macross] game window closed; exiting host process\n");
+-                fflush(NULL);
+-                exit(0);
++                ps3_host_exit(0);
+             }
+             /* Only parsed GPU flip markers complete a frame. CPU-queued flip
+              * requests may still precede pending draws and must not present. */
+@@ -811,8 +811,7 @@ static DWORD WINAPI macross_bringup_watchdog(LPVOID arg)
+     }
+     fprintf(stderr, "[macross] bring-up timeout: %u seconds, guest frames presented: %u\n",
+             seconds, ppu_boot_frames_presented());
+-    fflush(NULL);
+-    exit(124);
++    ps3_host_exit(124);
+     return 0;
+ }
+ 
+@@ -935,5 +934,5 @@ int main(int argc, char** argv)
+      * instead, so hand back the status the guest published if it published
+      * one. Returning a hardcoded 0 would report success for a run that never
+      * got anywhere. */
+-    return g_sys_process_exit_called ? (int)g_sys_process_exit_code : 0;
++    ps3_host_exit(g_sys_process_exit_called ? (int)g_sys_process_exit_code : 0);
+ }
+diff --git a/native/macross30/placement_text.def b/native/macross30/placement_text.def
+new file mode 100644
+index 0000000..294c993
+--- /dev/null
++++ b/native/macross30/placement_text.def
+@@ -0,0 +1,72 @@
++// Names in the tables that place the units of a mission (data/locate, column 表示名). The game shows them at a locked target.
++// Japanese, Korean, English, French, Russian, Spanish. People are named as in the list of pilots, the rest as in the quest board
++// and the dialogue of each language. Names that script_text.def has are not repeated here.
++SCRIPT_TEXT("ガネス・モードラー", "가네스 모들러", "Ganes Modler", "Ganes Modler", "Ганес Модлер", "Ganes Modler")
++SCRIPT_TEXT("ブレラ・スターン", "브레라 스턴", "Brera Sterne", "Brera Sterne", "Брера Стерн", "Brera Sterne")
++SCRIPT_TEXT("イサム・ダイソン", "이사무 다이슨", "Isamu Dyson", "Isamu Dyson", "Исаму Дайсон", "Isamu Dyson")
++SCRIPT_TEXT("ガルド・ゴア・ボーマン", "갈드 고어 보먼", "Guld Goa Bowman", "Guld Goa Bowman", "Галд Гоа Боумен", "Guld Goa Bowman")
++SCRIPT_TEXT("カムジン・クラヴシェラ", "캄진 크라브셰라", "Kamjin Kravshera", "Kamjin Kravshera", "Камдзин Кравшера", "Kamjin Kravshera")
++SCRIPT_TEXT("工藤 シン", "쿠도 신", "Shin Kudo", "Shin Kudo", "Син Кудо", "Shin Kudo")
++SCRIPT_TEXT("マクシミリアン・ジーナス", "막시밀리안 지너스", "Maximilian Jenius", "Maximilian Jenius", "Максимилиан Джинас", "Maximilian Jenius")
++SCRIPT_TEXT("ガムリン・木崎", "감린 키자키", "Gamlin Kizaki", "Gamlin Kizaki", "Гамлин Кидзаки", "Gamlin Kizaki")
++SCRIPT_TEXT("早乙女 アルト", "사오토메 알토", "Alto Saotome", "Alto Saotome", "Альто Саотомэ", "Alto Saotome")
++SCRIPT_TEXT("ミリア・Ｆ・ジーナス", "밀리아 F 지너스", "Milia F. Jenius", "Milia F. Jenius", "Милия Ф. Джинас", "Milia F. Jenius")
++SCRIPT_TEXT("熱気 バサラ", "넥키 바사라", "Basara Nekki", "Basara Nekki", "Басара Нэкки", "Basara Nekki")
++SCRIPT_TEXT("オズマ・リー", "오즈마 리", "Ozma Lee", "Ozma Lee", "Озма Ли", "Ozma Lee")
++SCRIPT_TEXT("ルカ・アンジェローニ", "루카 안젤로니", "Luca Angelloni", "Luca Angeloni", "Лука Анджелони", "Luca Angeloni")
++SCRIPT_TEXT("クラン・クラン", "크란 크란", "Klan Klang", "Klan Klang", "Клан Клан", "Klan Klang")
++SCRIPT_TEXT("ミハエル・ブラン", "미하엘 블랑", "Michael Blanc", "Michael Blanc", "Михаэль Блан", "Michael Blanc")
++SCRIPT_TEXT("ロッド・バルトマー", "로드 발트마", "Rod Baltemar", "Rod Baltmer", "Род Бальтмер", "Rod Baltmer")
++SCRIPT_TEXT("アイシャ・ブランシェット", "아이샤 블란셰트", "Aisha Blanchett", "Aisha Blanchett", "Айша Бланшетт", "Aisha Blanchett")
++SCRIPT_TEXT("ノーラ・ポリャンスキー", "노라 폴랸스키", "Nora Polyansky", "Nora Polyansky", "Нора Полянски", "Nora Polyansky")
++SCRIPT_TEXT("Ｄ．Ｄ．イワノフ", "D.D. 이바노프", "D. D. Ivanov", "D. D. Ivanov", "Д. Д. Иванов", "D. D. Ivanov")
++SCRIPT_TEXT("ジェフリー・ワイルダー", "제프리 와일더", "Jeffrey Wilder", "Jeffrey Wilder", "Джеффри Уайлдер", "Jeffrey Wilder")
++SCRIPT_TEXT("一条 輝", "이치조 히카루", "Hikaru Ichijo", "Hikaru Ichijo", "Хикару Итидзё", "Hikaru Ichijo")
++SCRIPT_TEXT("メイ・リーロン", "메이 리론", "Mei Lilong", "Mei Lilong", "Мэй Лилон", "Mei Lilong")
++SCRIPT_TEXT("ミレーヌ・ジーナス", "밀레느 지너스", "Mylene Jenius", "Mylene Jenius", "Милен Джинас", "Mylene Jenius")
++SCRIPT_TEXT("シャロン・アップル", "샤론 애플", "Sharon Apple", "Sharon Apple", "Шэрон Эппл", "Sharon Apple")
++SCRIPT_TEXT("ミーナ・フォルテ", "미나 포르테", "Mina Forte", "Mina Forte", "Мина Форте", "Mina Forte")
++SCRIPT_TEXT("藤堂 潮", "토도 우시오", "Ushio Todo", "Ushio Todo", "Усио Тодо", "Ushio Todo")
++SCRIPT_TEXT("バンデット", "밴디트", "Bandit", "Bandit", "Бандит", "Bandido")
++SCRIPT_TEXT("ハーヴァマール", "하바말", "Havamal", "Havamal", "«Хавамаль»", "Havamal")
++SCRIPT_TEXT("バジュラ", "바쥬라", "Vajra", "Vajra", "Ваджра", "Vajra")
++SCRIPT_TEXT("チーム・フラミンゴ", "팀 플라밍고", "Team Flamingo", "Team Flamingo", "Команда «Фламинго»", "Equipo Flamingo")
++SCRIPT_TEXT("ラグナロク党", "라그나로크당", "Ragnarok Party", "Ragnarok Party", "Партия Рагнарёк", "Partido Ragnarok")
++SCRIPT_TEXT("マニア倶楽部", "마니아동아리", "Mania Club", "Mania Club", "Клуб «Мания»", "Mania Club")
++SCRIPT_TEXT("シャーク団", "샤크단", "Shark Gang", "Shark Gang", "Банда Акулы", "Banda Shark")
++SCRIPT_TEXT("ストレンジ・ベア", "스트레인지 베어", "Strange Bear", "Strange Bear", "«Стрейндж Бэр»", "Strange Bear")
++SCRIPT_TEXT("ゴールデン・タロン", "골든 탈론", "Golden Talon", "Golden Talon", "«Золотой коготь»", "Golden Talon")
++SCRIPT_TEXT("ハンター", "헌터", "Hunter", "Chasseur", "Охотник", "Cazador")
++SCRIPT_TEXT("ハンター試験官", "헌터 시험관", "Hunter Examiner", "Examinateur des chasseurs", "Экзаменатор охотников", "Examinador de cazadores")
++SCRIPT_TEXT("試験官", "시험관", "Examiner", "Examinateur", "Экзаменатор", "Examinador")
++SCRIPT_TEXT("暴動ハンター", "폭동 헌터", "Rioting Hunter", "Chasseur émeutier", "Взбунтовавшийся охотник", "Cazador amotinado")
++SCRIPT_TEXT("闇に潜む者", "어둠에 숨은 자", "Lurker in the Dark", "Tapi dans l'ombre", "Скрывающийся во тьме", "Quien acecha en la oscuridad")
++SCRIPT_TEXT("ハーヴァマール脱走兵", "하바말 탈영병", "Havamal Deserter", "Déserteur de Havamal", "Дезертир «Хавамаля»", "Desertor de Havamal")
++SCRIPT_TEXT("一匹狼", "외톨이", "Lone Wolf", "Loup solitaire", "Одиночка", "Lobo solitario")
++SCRIPT_TEXT("泥棒", "도둑", "Thief", "Voleur", "Вор", "Ladrón")
++SCRIPT_TEXT("大熱狂的ミーナファン", "열성 미나 팬", "Ultra-Fanatical Mina Fan", "Fan le plus inconditionnel de Mina", "Самый ярый фанат Мины", "El fan más acérrimo de Mina")
++SCRIPT_TEXT("ニーズホッグの門番", "니드호그의 문지기", "Nidhogg Gatekeeper", "Garde de Nidhogg", "Привратник Нидхёгга", "Guarda de Nidhogg")
++SCRIPT_TEXT("ドウェルグの門番", "드베르그의 문지기", "Dvergr Gatekeeper", "Garde de Dvergr", "Привратник Дверга", "Guarda de Dvergr")
++SCRIPT_TEXT("ファヴニールの門番", "파프니르의 문지기", "Fafnir Gatekeeper", "Garde de Fafnir", "Привратник Фафнира", "Guarda de Fafnir")
++SCRIPT_TEXT("オルコスの門番", "오르코스의 문지기", "Orcus Gatekeeper", "Garde d'Orcus", "Привратник «Оркуса»", "Guarda de Orcus")
++SCRIPT_TEXT("ノモスの門番", "노모스의 문지기", "Nomos Gatekeeper", "Garde de Nomos", "Привратник «Номоса»", "Guarda de Nomos")
++SCRIPT_TEXT("高速ディヤウス", "고속 디야우스", "High-Speed Dyaus", "Dyaus rapide", "Скоростной Дьяус", "Dyaus veloz")
++SCRIPT_TEXT("バジュラ駆逐艦", "바쥬라 구축함", "Vajra Destroyer", "Destroyer vajra", "Эсминец Ваджры", "Destructor Vajra")
++SCRIPT_TEXT("バンデット艦", "밴디트 함선", "Bandit Ship", "Vaisseau bandit", "Корабль бандитов", "Nave bandida")
++SCRIPT_TEXT("ゼントラーディ艦", "젠트라디 함선", "Zentradi Ship", "Vaisseau zentradi", "Корабль зентради", "Nave zentradi")
++SCRIPT_TEXT("輸送艦", "수송함", "Transport", "Transport", "Транспорт", "Transporte")
++SCRIPT_TEXT("カーゴ", "카고", "Cargo Ship", "Cargo", "Грузовой корабль", "Carguero")
++SCRIPT_TEXT("コンテナ", "컨테이너", "Container", "Conteneur", "Контейнер", "Contenedor")
++SCRIPT_TEXT("サウンドバスターの部品", "사운드 버스터 부품", "Sound Buster Part", "Pièce du Sound Buster", "Деталь Sound Buster", "Pieza del Sound Buster")
++SCRIPT_TEXT("爆弾", "폭탄", "Bomb", "Bombe", "Бомба", "Bomba")
++SCRIPT_TEXT("ジャミング装置", "재밍 장치", "Jamming Device", "Brouilleur", "Установка помех", "Inhibidor")
++SCRIPT_TEXT("模擬ターゲット", "훈련 표적", "Practice Target", "Cible d'entraînement", "Учебная мишень", "Blanco de práctica")
++SCRIPT_TEXT("ドア", "문", "Door", "Porte", "Дверь", "Puerta")
++SCRIPT_TEXT("隠しドア", "숨겨진 문", "Hidden Door", "Porte cachée", "Потайная дверь", "Puerta oculta")
++SCRIPT_TEXT("ドアスイッチ", "문 스위치", "Door Switch", "Interrupteur de porte", "Переключатель двери", "Interruptor de puerta")
++SCRIPT_TEXT("エリア間移動装置", "지역 간 이동 장치", "Area Transfer Device", "Téléporteur", "Устройство перемещения", "Transportador")
++SCRIPT_TEXT("情報表示装置", "정보 표시 장치", "Information Display", "Écran d'information", "Информационный экран", "Pantalla de información")
++SCRIPT_TEXT("情報表示装置エフェクト", "정보 표시 장치 효과", "Information Display", "Écran d'information", "Информационный экран", "Pantalla de información")
++SCRIPT_TEXT("ライブラリー遺跡用：情報装置", "라이브러리 유적용: 정보 장치", "Library Information Device", "Écran de la bibliothèque", "Экран библиотеки", "Pantalla de la biblioteca")
++SCRIPT_TEXT("テスト", "테스트", "Test", "Test", "Тест", "Prueba")
++SCRIPT_TEXT("ミリア・ファリーナ・ジーナス", "밀리아 파리나 지너스", "Milia Fallyna Jenius", "Milia Fallyna Jenius", "Милия Фалина Джинас", "Milia Fallyna Jenius")
+diff --git a/native/macross30/runtime_elf_text_adapter.h b/native/macross30/runtime_elf_text_adapter.h
+index 1c1670e..acfe3fa 100644
+--- a/native/macross30/runtime_elf_text_adapter.h
++++ b/native/macross30/runtime_elf_text_adapter.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "runtime_elf_text.h"
++#include "level_up_text.h"
+ #include "code_signature.h"
+ // The lifter and SDK declare ABI-identical ppu_context separately. The main
+ // harness already included ppu_recomp.h; suppress only the SDK duplicate there.
+@@ -11,6 +12,7 @@
+ #include "../../vendor/ps3recomp-master/runtime/syscalls/sys_memory.h"
+ #include <fstream>
+ #include <cstdio>
++#include <cstdlib>
+ #include <iterator>
+ namespace macross_text {
+ inline std::vector<uint8_t> read_file(const char* path,size_t limit){
+@@ -48,6 +50,7 @@ inline bool install(const char* pack_path,const char* baseline_elf){
+     if(!pack_path||!*pack_path)return true;
+     try{
+         auto elf=read_file(baseline_elf,128*1024*1024),pack=read_file(pack_path,64*1024*1024);
++        level_up_rows(pack,std::getenv("MACROSS_GAME_LANGUAGE"));
+         uint8_t hash[32];if(!macross_code_sha256(elf.data(),elf.size(),hash))throw std::runtime_error("ELF SHA256 unavailable");
+         auto result=apply(pack,hash,elf_ranges(elf),{nullptr,guest_read,guest_write,tracked_allocate});
+         std::fprintf(stderr,"[elf-text] test-only pack=%s records=%u relocated=%u inline=%u pool=0x%08X bytes=%u\n",pack_path,result.records,result.relocated,result.in_place,result.pool_address,result.pool_bytes);
+diff --git a/native/macross30/script_text.cpp b/native/macross30/script_text.cpp
+index d604ff9..0ac1a8a 100644
+--- a/native/macross30/script_text.cpp
++++ b/native/macross30/script_text.cpp
+@@ -1,6 +1,7 @@
+ /* The scripts of the game hold a few texts themselves: names of speakers without a pilot record, two questions and one message.
+  * The language packs replace the text resources only, so these stayed Japanese. The functions that take them from the scripts are
+- * called through the function table; the calls go through here and get the text of the language of the game. */
++ * called through the function table; the calls go through here and get the text of the language of the game. The same goes for
++ * the names in the tables that place the units of a mission. */
+ #include "recompiled/ppu_recomp.h"
+ #include <cstdint>
+ #include <cstdlib>
+@@ -18,6 +19,7 @@ constexpr const char* kLocales[5] = {"ko-KR", "en-US", "fr-FR", "ru-RU", "es-ES"
+ const Text kTexts[] = {
+ #define SCRIPT_TEXT(ja, ko, en, fr, ru, es) {ja, {ko, en, fr, ru, es}},
+ #include "script_text.def"
++#include "placement_text.def"
+ #undef SCRIPT_TEXT
+ };
+ /* sq_1150: this, the name of the quest, that. The words are those of R_SystemTextSQ_Msg01 and 02. */
+@@ -81,6 +83,28 @@ void translated(ppu_context* ctx)
+ }
+ }
+ 
++/* The name of a unit is the cell of its table up to a slash. The loaders of the tables (tools/local_build/placement_names.py) ask
++ * for its length, get a block for it and have it written there. */
++static const char* placement_name(uint32_t cell)
++{
++    const char* name = guest(cell);
++    const size_t length = g_locale < 0 ? 0 : std::strcspn(name, "/");
++    for (const Text& text : kTexts)
++        if (length && !std::strncmp(name, text.japanese, length) && !text.japanese[length]) return text.translated[g_locale];
++    return nullptr;                                                                   /* as it is in the table */
++}
++
++extern "C" uint32_t macross_placement_length(uint32_t cell, uint32_t length)
++{
++    const char* name = placement_name(cell);
++    return name ? uint32_t(std::strlen(name)) : length;
++}
++
++extern "C" void macross_placement_copy(uint32_t block, uint32_t cell)
++{
++    if (const char* name = placement_name(cell)) std::strcpy(reinterpret_cast<char*>(vm_base + block), name);
++}
++
+ /* after ppu_recomp_register(), which fills the function table */
+ extern "C" void macross_script_text_install(void)
+ {
+diff --git a/native/macross30/task_time.cpp b/native/macross30/task_time.cpp
+index b1807c4..43df2e6 100644
+--- a/native/macross30/task_time.cpp
++++ b/native/macross30/task_time.cpp
+@@ -83,3 +83,46 @@ extern "C" void macross_gun_resume(uint64_t thread, uint32_t gun, uint32_t count
+ extern "C" void macross_gun_keep(uint64_t thread, uint32_t gun, uint32_t count) {
+     guns[gun] = {count, vm_read32(gun + 0x2C), macross_actor_object_timer_phase(thread, gun_step, gun, count) - count, pictures};
+ }
++
++// The buttons of a craft.
++namespace {
++struct Pad {
++    uint32_t record = 0, now = 0, before = 0;                                                               // the pad record and its two words
++    struct Part { uint32_t waiting = 0, seen = 0, handler = 0, count = 0; uint64_t update = 0; } part[2];   // waiting: pressed since the last step; seen: by a step of this update
++};
++thread_local std::unordered_map<uint32_t, Pad> pads;
++constexpr uint32_t part_handler[] = {0x4A38, 0x4D4C}, part_count[] = {0x4A28, 0x4D54}, button_L3 = 0x800000;
++uint64_t update_of(uint32_t craft) { return 2 * pictures + (vm_read32(craft + 0x4FC8) >> 24); }              // 0023B050 updates a craft twice in a picture in some states: the byte is 1 the second time
++Pad* read_pad(uint32_t craft) {
++    const uint32_t record = vm_read32(craft + 0x30); if (!record) { pads.erase(craft); return nullptr; }
++    Pad& pad = pads[craft]; pad.record = record; pad.now = vm_read32(record); pad.before = vm_read32(record + 4); return &pad;
++}
++Pad* find_pad(uint32_t craft) { const auto i = pads.find(craft); return i == pads.end() ? nullptr : &i->second; }
++// What is pressed in this update. L3 ends the aim mode, and the motion does not get its turn then (+0x4514): it has to wait for the action's answer.
++uint32_t pressed(const Pad& pad, int part, uint64_t update) {
++    const uint32_t buttons = pad.now & ~pad.before; const Pad::Part& action = pad.part[0];
++    return part == 1 && action.update == update ? (buttons & ~button_L3) | (action.seen & button_L3) : buttons;
++}
++void show(const Pad& pad, uint32_t buttons) { vm_write32(pad.record, pad.now | buttons); vm_write32(pad.record + 4, (pad.before | pad.now) & ~buttons); }
++void restore(const Pad& pad) { vm_write32(pad.record, pad.now); vm_write32(pad.record + 4, pad.before); }
++}
++extern "C" void macross_press_begin(uint64_t thread, uint32_t craft, int part) {
++    Pad* pad = read_pad(craft); if (!pad) return;
++    Pad::Part& p = pad->part[part]; const uint64_t update = update_of(craft);
++    const bool same = p.update + 2 >= update && p.handler == vm_read32(craft + part_handler[part]) && p.count == vm_read32(craft + part_count[part]);
++    p.waiting = macross_actor_k(thread) == 0.0f ? 0 : (same ? p.waiting : 0) | pressed(*pad, part, update);  // nothing is kept over a pause or for another action
++    p.seen = 0; p.update = update;
++}
++extern "C" void macross_press_step(uint32_t craft, int part) {
++    Pad* pad = find_pad(craft); if (!pad) return;
++    Pad::Part& p = pad->part[part]; show(*pad, p.waiting); p.seen |= p.waiting; p.waiting = 0;
++}
++extern "C" void macross_press_end(uint32_t craft, int part) {
++    Pad* pad = find_pad(craft); if (!pad) return;
++    restore(*pad); pad->part[part].handler = vm_read32(craft + part_handler[part]); pad->part[part].count = vm_read32(craft + part_count[part]);
++}
++extern "C" void macross_press_choice(uint32_t craft, int part) {
++    Pad* pad = read_pad(craft); if (!pad) return;
++    const Pad::Part& p = pad->part[part]; const uint64_t update = update_of(craft); show(*pad, p.update == update ? p.seen : pressed(*pad, part, update));
++}
++extern "C" void macross_press_chosen(uint32_t craft) { if (const Pad* pad = find_pad(craft)) restore(*pad); }
+diff --git a/native/macross30/task_time.h b/native/macross30/task_time.h
+index 7b9ffa8..9ef672b 100644
+--- a/native/macross30/task_time.h
++++ b/native/macross30/task_time.h
+@@ -70,6 +70,13 @@ extern "C" float macross_gun_raise(uint64_t thread, uint32_t craft);
+ extern "C" void macross_gun_lower(uint32_t craft);                                     // between two steps of one picture: the easing of 00260C1C
+ extern "C" void macross_gun_resume(uint64_t thread, uint32_t gun, uint32_t count);     // before 0021BE90 steps the counter of a gun, and
+ extern "C" void macross_gun_keep(uint64_t thread, uint32_t gun, uint32_t count);       // after it: the part of a step is not lost when the callback puts the counter back
++// the buttons of a craft: its pad record (+0x30: now, before) says "pressed" for one picture only, but its action (part 0, +0x4A38) and its motion (part 1, +0x4D4C)
++// run in steps of 1/30 s, and a press in a picture without a step was lost. It waits for the next step of the same action or motion and counts there once
++extern "C" void macross_press_begin(uint64_t thread, uint32_t craft, int part);        // before the steps of this picture,
++extern "C" void macross_press_step(uint32_t craft, int part);                          // at the start of each of them,
++extern "C" void macross_press_end(uint32_t craft, int part);                           // and after them
++extern "C" void macross_press_choice(uint32_t craft, int part);                        // around 0024C514 and 002523CC, which choose the next action or motion behind the step:
++extern "C" void macross_press_chosen(uint32_t craft);                                  // they see the press that the step has seen, as in the one step of the original
+ // a random number r of 006FFDA4/00676610 (0..2^31-1), tested by the caller with "r % n == 0" on every update: the same odds per second
+ inline uint64_t macross_task_roll(uint32_t r, int n) {
+     const float k = macross_task_k(); if (k == 1.0f) return r;
+diff --git a/native/release040/accepted-m29/main.cpp b/native/release040/accepted-m29/main.cpp
+index 1ad1523..9cbd7c7 100644
+--- a/native/release040/accepted-m29/main.cpp
++++ b/native/release040/accepted-m29/main.cpp
+@@ -61,6 +61,7 @@
+  * around is a Windows problem. */
+ #include <timeapi.h>
+ #endif
++#include "ps3emu/host_exit.h"
+ 
+ /* ---------------------------------------------------------------------------
+  * What the scaffold gives this file
+@@ -644,8 +645,7 @@ static DWORD WINAPI frame_clock(LPVOID)
+                  * Closing only the renderer left the game running invisibly
+                  * and kept the executable locked against the next build. */
+                 fprintf(stderr, "[macross] game window closed; exiting host process\n");
+-                fflush(NULL);
+-                exit(0);
++                ps3_host_exit(0);
+             }
+             /* Only parsed GPU flip markers complete a frame. CPU-queued flip
+              * requests may still precede pending draws and must not present. */
+@@ -769,8 +769,7 @@ static DWORD WINAPI macross_bringup_watchdog(LPVOID arg)
+     }
+     fprintf(stderr, "[macross] bring-up timeout: %u seconds, guest frames presented: %u\n",
+             seconds, ppu_boot_frames_presented());
+-    fflush(NULL);
+-    exit(124);
++    ps3_host_exit(124);
+     return 0;
+ }
+ 
+@@ -901,5 +900,5 @@ int main(int argc, char** argv)
+      * instead, so hand back the status the guest published if it published
+      * one. Returning a hardcoded 0 would report success for a run that never
+      * got anywhere. */
+-    return g_sys_process_exit_called ? (int)g_sys_process_exit_code : 0;
++    ps3_host_exit(g_sys_process_exit_called ? (int)g_sys_process_exit_code : 0);
+ }
+diff --git a/native/release040/accepted-m29/rsx_live_draw.c b/native/release040/accepted-m29/rsx_live_draw.c
+index 195078c..cbadc72 100644
+--- a/native/release040/accepted-m29/rsx_live_draw.c
++++ b/native/release040/accepted-m29/rsx_live_draw.c
+@@ -434,7 +434,6 @@ typedef struct {
+     ID3D12PipelineState* field_pbr_variant;
+     ID3D12PipelineState* aircraft_quality_variant;
+     ID3D12PipelineState* aircraft_glass_variant;
+-    ID3D12PipelineState* cloud_fade_variant;    /* F7 soft cloud edges: field cloud puffs fading toward their rim */
+     u32 field_pbr_kind;
+ } psocache_t;
+ typedef struct {
+@@ -2094,15 +2093,6 @@ void rsx_live_draw_set_anisotropy(int level)
+ /* F7 texture sharpness: 1 applies the title's own LOD bias (live; the bias is
+  * part of the sampler key). The lod_bias_game file still forces it for A/B. */
+ static volatile LONG g_ld_texture_lod_requested;
+-/* F7 soft cloud edges: 1 = the rim-fading cloud puff variant (see get_pso_impl). */
+-static volatile LONG g_ld_cloud_fade;
+-void rsx_live_draw_set_cloud_fade(int enabled)
+-{
+-    const LONG v = enabled ? 1 : 0;
+-    if (InterlockedExchange(&g_ld_cloud_fade, v) != v)
+-        fprintf(stderr, "[graphics-tests] soft cloud edges requested=%ld\n", (long)v);
+-}
+-
+ void rsx_live_draw_set_texture_lod(int mode)
+ {
+     const LONG v = mode == 1;
+@@ -3949,16 +3939,18 @@ static void write_texture_srv(u32 index, const texcache_t* entry)
+ {
+     const u32 base_fmt = entry->format & TEX_FMT_BASE_MASK & ~(u32)TEX_FMT_UNNORM;
+     if (base_fmt == TEX_FMT_X16) {
+-        /* RSX base ARGB = (X,1,X,1), then apply the guest remap. Keep the
+-         * source as R16_UNORM so lookup-table precision survives filtering. */
+-        static const u32 source[4] = {0, 5, 0, 5};
++        /* 16-bit formats select their channels in pairs: E is the stored value,
++         * 4 the missing channel, which reads 1. The low pair sets red and blue,
++         * the high pair alpha and green. The highlight table of Macross 30 is
++         * bound with EE and read through red. Keep the source as R16_UNORM so
++         * lookup-table precision survives filtering. */
+         static const u32 out2comp[4] = {1, 2, 3, 0};
+         u32 mapping = 1u << 12;
+         for (u32 out = 0; out < 4; out++) {
+             const u32 comp = out2comp[out];
+             const u32 op = (entry->remap >> (8 + comp * 2)) & 3;
+-            const u32 sel = (entry->remap >> (comp * 2)) & 3;
+-            mapping |= (op == 0 ? 4 : op == 1 ? 5 : source[sel]) << (out * 3);
++            const u32 stored = (entry->remap >> (comp & 1 ? 3 : 7)) & 1;
++            mapping |= (op == 0 ? 4 : op == 1 || !stored ? 5 : 0) << (out * 3);
+         }
+         D3D12_SHADER_RESOURCE_VIEW_DESC desc = {0};
+         desc.Format = DXGI_FORMAT_R16_UNORM;
+@@ -9353,47 +9345,6 @@ static ID3D12PipelineState* get_pso_impl(
+     g.psos[g.n_psos].key = key;
+     g.psos[g.n_psos].pso = pso;
+     field_pbr_draw = &g.psos[g.n_psos];
+-    /* F7 soft cloud edges (2026-12-04): field cloud puffs (FP e60a7389a5822580,
+-     * a 4x4 atlas with white RGB and the puff density in alpha, one cell per
+-     * quad) showed a crisp cut-out rim against the painted sky. The variant
+-     * fades a puff from 30% to 95% of its cell radius. The quads turn with the
+-     * camera and slice through large geometry such as the giant tree's canopy;
+-     * the title's soft-particle fade (scene depth minus puff depth, times
+-     * tc3.y = w^2 * 1e-4) is short for puffs this size, so the variant also
+-     * stretches that fade 4x (CLOUD_SOFT_REACH). Colour and lighting stay the
+-     * title's. (Restyles of the puffs' colour and lighting were reviewed and
+-     * rejected; see tools/tests/aniso_shadow040/README.md.) */
+-    if (pso && fi > 0 && rsx_fp_structural_hash(fp_uc, fp_size, 1469598103934665603ull) == 0xe60a7389a5822580ull) {
+-        static char cloud_ps[sizeof ps_hlsl];
+-        static const char anchor[] = "    float4 _o0 = h[0];";
+-        static const char fade[] =
+-            " _o0.w *= 1.0 - smoothstep(0.30, 0.95, length(frac(input.tc1.xy * 4.0) * 2.0 - 1.0));";
+-        /* The title's soft-particle factor, recomputed with the longer reach. */
+-        static const char soft_at[] =
+-            "    { float4 _v = (float4)(((r[3]).zzzz) * ((r[0]).yyyy)); _v = saturate(_v); r[0].w = _v.w; }";
+-        static const char soft_reach[] = " r[0].w = saturate(r[3].z * r[0].y * 0.25); /* CLOUD_SOFT_REACH 4x */";
+-        strcpy(cloud_ps, ps_hlsl);
+-        char* sat = strstr(cloud_ps, soft_at);
+-        const size_t rn = sizeof soft_reach - 1;
+-        if (sat && !strstr(sat + 1, soft_at) && strlen(cloud_ps) + rn + 1 < sizeof cloud_ps) {
+-            char* tail = sat + sizeof soft_at - 1;
+-            memmove(tail + rn, tail, strlen(tail) + 1);
+-            memcpy(tail, soft_reach, rn);
+-        } else {
+-            sat = NULL;
+-        }
+-        char* at = strstr(cloud_ps, anchor);
+-        const size_t fn = sizeof fade - 1;
+-        if (sat && at && !strstr(at + 1, anchor) && strlen(cloud_ps) + fn + 1 < sizeof cloud_ps) {
+-            char* tail = at + sizeof anchor - 1;
+-            memmove(tail + fn, tail, strlen(tail) + 1);
+-            memcpy(tail, fade, fn);
+-            g.psos[g.n_psos].cloud_fade_variant = build_pso(
+-                vs_hlsl, cloud_ps, &rs, masked_layout, packed_payload, primitive, raw28);
+-        }
+-        fprintf(stderr, "[graphics-tests] cloud puffs key=%016llx soft edges=%s\n", (unsigned long long)key,
+-                g.psos[g.n_psos].cloud_fade_variant ? "built" : "unavailable");
+-    }
+     if (pso) {
+         const field_pbr_kind kind = field_pbr_shader_kind(key, vp_hash_once, fp_uc, fp_size,
+                                                           rs.rt_count, cube_mask, gamma_units, srgb_output);
+@@ -14710,9 +14661,6 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+     }
+     const field_pbr_kind field_material =
+         field_pbr_select(&pso, &g.surfaces[target], draw_textures, slots, texture_mask);
+-    /* F7 soft cloud edges (live). */
+-    if (field_pbr_draw && field_pbr_draw->cloud_fade_variant && g_ld_cloud_fade)
+-        pso = field_pbr_draw->cloud_fade_variant;
+     const int field_pbr_applied = field_material && pso == field_pbr_draw->field_pbr_variant;
+     const u32 required_srv_tables = 1u + (vtex_mask != 0);
+     ld_cpu_draw_phase_switch(LD_CPU_PHASE_NONE);
+@@ -18375,8 +18323,6 @@ void rsx_live_draw_shutdown(void)
+             g.psos[i].aircraft_quality_variant->lpVtbl->Release(g.psos[i].aircraft_quality_variant);
+         if (g.psos[i].aircraft_glass_variant)
+             g.psos[i].aircraft_glass_variant->lpVtbl->Release(g.psos[i].aircraft_glass_variant);
+-        if (g.psos[i].cloud_fade_variant)
+-            g.psos[i].cloud_fade_variant->lpVtbl->Release(g.psos[i].cloud_fade_variant);
+         free(g.psos[i].capture_ps_hlsl);
+         g.psos[i].capture_ps_hlsl = NULL;
+     }
+diff --git a/native/release040/merged/macross_ui_es.def b/native/release040/merged/macross_ui_es.def
+index 2d6a1fc..813cba9 100644
+--- a/native/release040/merged/macross_ui_es.def
++++ b/native/release040/merged/macross_ui_es.def
+@@ -77,7 +77,6 @@ MACROSS_ES_STRING("graphics.texture_title", L"Original (LOD -1)")
+ MACROSS_ES_STRING("graphics.exposure_cap", L"Límite de exposición")
+ MACROSS_ES_STRING("graphics.exposure_title", L"Original (2.0)")
+ MACROSS_ES_STRING("graphics.exposure_tune", L"Ajustar exposición…")
+-MACROSS_ES_STRING("graphics.cloud_fade", L"Bordes de nubes suaves")
+ MACROSS_ES_STRING("options.fps_limit", L"FPS máximos")
+ MACROSS_ES_STRING("options.fps_limit.unlimited", L"Sin límite")
+ MACROSS_ES_STRING("options.fullscreen", L"Pantalla completa (F11, Alt+Enter)")
+diff --git a/native/release040/merged/macross_ui_ru.def b/native/release040/merged/macross_ui_ru.def
+index fbafd72..759fbb9 100644
+--- a/native/release040/merged/macross_ui_ru.def
++++ b/native/release040/merged/macross_ui_ru.def
+@@ -77,7 +77,6 @@ MACROSS_RU_STRING("graphics.texture_title", L"Оригинальная (LOD -1)"
+ MACROSS_RU_STRING("graphics.exposure_cap", L"Предел экспозиции")
+ MACROSS_RU_STRING("graphics.exposure_title", L"Оригинал (2.0)")
+ MACROSS_RU_STRING("graphics.exposure_tune", L"Настроить экспозицию…")
+-MACROSS_RU_STRING("graphics.cloud_fade", L"Мягкие края облаков")
+ MACROSS_RU_STRING("options.fps_limit", L"Макс. частота кадров")
+ MACROSS_RU_STRING("options.fps_limit.unlimited", L"Без ограничения")
+ MACROSS_RU_STRING("options.fullscreen", L"Полный экран (F11, Alt+Enter)")
+diff --git a/native/release040/merged/macross_ui_strings.def b/native/release040/merged/macross_ui_strings.def
+index cffea90..0d6ea44 100644
+--- a/native/release040/merged/macross_ui_strings.def
++++ b/native/release040/merged/macross_ui_strings.def
+@@ -70,7 +70,6 @@ MACROSS_UI_STRING("graphics.texture_title", L"원작 (LOD -1)", L"Original (LOD
+ MACROSS_UI_STRING("graphics.exposure_cap", L"노출 상한", L"Exposure ceiling", L"露出の上限")
+ MACROSS_UI_STRING("graphics.exposure_title", L"원작 (2.0)", L"Original (2.0)", L"原作 (2.0)")
+ MACROSS_UI_STRING("graphics.exposure_tune", L"노출 조정…", L"Adjust exposure…", L"露出の調整…")
+-MACROSS_UI_STRING("graphics.cloud_fade", L"구름 외곽 부드럽게", L"Soft cloud edges", L"雲の輪郭を柔らかく")
+ MACROSS_UI_STRING("options.uncap", L"30 FPS 제한 해제", L"Unlock 30 FPS cap", L"30 FPS制限解除")
+ MACROSS_UI_STRING("options.uncap.unavailable", L"30 FPS 제한 해제 — 수정 중 (사용 불가)", L"Unlock 30 FPS cap — under repair (unavailable)", L"30 FPS制限解除 — 修正中（使用不可）")
+ MACROSS_UI_STRING("options.restart_help.locked", L"이 빌드는 30 FPS 제한을 유지합니다. 제한 해제 기능은 수정 중입니다.\n해상도 변경은 게임을 다시 실행하면 적용됩니다.\n전체화면·수직동기·블룸·자막은 즉시 적용됩니다.", L"This build keeps the 30 FPS cap. Unlocking is under repair.\nResolution changes apply after restarting the game.\nFullscreen, VSync, bloom and subtitles apply immediately.", L"このビルドは30 FPS制限を維持します。制限解除は修正中です。\n解像度はゲーム再起動後に適用されます。\n全画面・垂直同期・ブルーム・字幕は即時適用です。")
+diff --git a/native/release040/merged/rsx_null_backend.c b/native/release040/merged/rsx_null_backend.c
+index b62d97d..16201ad 100644
+--- a/native/release040/merged/rsx_null_backend.c
++++ b/native/release040/merged/rsx_null_backend.c
+@@ -70,7 +70,6 @@ extern void rsx_live_draw_set_anisotropy(int level);
+ extern void rsx_live_draw_set_shadow_scale(int scale);
+ extern void rsx_live_draw_set_texture_lod(int mode);
+ extern void rsx_live_draw_set_exposure_cap(int hundredths);
+-extern void rsx_live_draw_set_cloud_fade(int enabled);
+ 
+ /* ---------------------------------------------------------------------------
+  * Internal state
+@@ -120,7 +119,6 @@ typedef struct {
+     int anisotropy, shadow_scale;   /* 1 = original filter / light-map size */
+     int texture_lod;                /* 1 = the title's own LOD bias */
+     int exposure_cap;               /* hundredths; 0 = the title's exposure */
+-    int cloud_fade;                 /* 1 = field cloud puffs fade toward their rim (default) */
+ } NullSettings;
+ /* -1 allows the pre-existing diagnostic marker until the user selects a mode. */
+ /* hd_textures defaults on (2026-12-04): the preview textures are part of the
+@@ -284,7 +282,6 @@ static void null_settings_load(void)
+     s_set.shadow_scale = 1;
+     s_set.texture_lod = 0;
+     s_set.exposure_cap = 0;
+-    s_set.cloud_fade = 1;
+     { const char *v = getenv("PAD_MOUSE"), *inv = getenv("PAD_MOUSE_INVERT_Y");
+       const char *common = getenv("PAD_MOUSE_SENSITIVITY"), *x = getenv("PAD_MOUSE_SENSITIVITY_X"), *y = getenv("PAD_MOUSE_SENSITIVITY_Y");
+       s_mouse_enabled = v && !strcmp(v, "1"); s_mouse_invert = inv && !strcmp(inv, "1");
+@@ -335,7 +332,6 @@ static void null_settings_load(void)
+         else if (!strcmp(key, "shadow_scale") && (!strcmp(val, "1") || !strcmp(val, "2") || !strcmp(val, "4")))
+             s_set.shadow_scale = atoi(val);
+         else if (!strcmp(key, "texture_lod") && (!strcmp(val, "0") || !strcmp(val, "1"))) s_set.texture_lod = val[0] == '1';
+-        else if (!strcmp(key, "cloud_fade") && (!strcmp(val, "0") || !strcmp(val, "1"))) s_set.cloud_fade = val[0] == '1';
+         else if (!strcmp(key, "exposure_cap")) {
+             char* end;
+             const long cap = strtol(val, &end, 10);
+@@ -404,12 +400,12 @@ static void null_save_options(const char *only)
+         "subtitles=%d\nlanguage=%s\nhd_textures=%d\nrumble=%d\nrumble_strength=%u\n"
+         "mouse_enabled=%d\nmouse_invert_y=%d\nmouse_sensitivity_x=%.2f\nmouse_sensitivity_y=%.2f\n"
+         "fxaa=%d\naircraft_pbr=%d\nwater_pbr=%d\ndesert_terrain=%d\nfield_brightness=%d\n"
+-        "anisotropy=%d\nshadow_scale=%d\ntexture_lod=%d\nexposure_cap=%d\ncloud_fade=%d\n%s",
++        "anisotropy=%d\nshadow_scale=%d\ntexture_lod=%d\nexposure_cap=%d\n%s",
+         k_scale_val[s_set.scale_idx], s_set.fullscreen, s_set.vsync, s_set.fps_limit, s_set.fps_limit == 0,
+         s_set.bloom, s_set.subtitles, s_language, s_set.hd_textures, s_set.rumble, s_set.rumble_strength,
+         s_mouse_enabled, s_mouse_invert, s_mouse_sx/100.0, s_mouse_sy/100.0, s_set.fxaa,
+         s_set.aircraft_pbr, s_set.water_pbr, s_set.desert_terrain, s_set.field_brightness,
+-        s_set.anisotropy, s_set.shadow_scale, s_set.texture_lod, s_set.exposure_cap, s_set.cloud_fade, bloom);
++        s_set.anisotropy, s_set.shadow_scale, s_set.texture_lod, s_set.exposure_cap, bloom);
+     if (used <= 0 || used >= sizeof lines || !null_settings_merge(lines, only))
+         fprintf(stderr, "[graphics] settings.ini save failed\n");
+ }
+@@ -462,7 +458,6 @@ static void null_apply_bloom(void)
+     rsx_live_draw_set_shadow_scale(s_set.shadow_scale);   /* latched by the renderer's first surface */
+     rsx_live_draw_set_texture_lod(s_set.texture_lod);
+     rsx_live_draw_set_exposure_cap(s_set.exposure_cap);
+-    rsx_live_draw_set_cloud_fade(s_set.cloud_fade);
+ }
+ /* Fullscreen has no menu bar, so the shortcuts are shown for a few seconds. The window belongs to the game
+  * window (never above other programs), takes no focus and lets the mouse through. */
+@@ -1414,7 +1409,7 @@ enum { ID_GRAPHICS_BLOOM = 0x2000, ID_GRAPHICS_AIRCRAFT_QUALITY, ID_GRAPHICS_WAT
+     ID_GRAPHICS_ANISO_1, ID_GRAPHICS_ANISO_2, ID_GRAPHICS_ANISO_4, ID_GRAPHICS_ANISO_8, ID_GRAPHICS_ANISO_16,
+     ID_GRAPHICS_SHADOW_1, ID_GRAPHICS_SHADOW_2, ID_GRAPHICS_SHADOW_4,
+     ID_GRAPHICS_TEXTURE_STANDARD, ID_GRAPHICS_TEXTURE_TITLE,
+-    ID_GRAPHICS_EXPOSURE_TUNE, ID_GRAPHICS_CLOUD_FADE
++    ID_GRAPHICS_EXPOSURE_TUNE
+ };
+ /* Exposure tuning window: a live slider for the composite exposure ceiling,
+  * 1.00-2.00 in 0.05 steps; 2.00 is the title's own limit (no ceiling). */
+@@ -1536,7 +1531,6 @@ static void null_graphics_checks(void)
+     CheckMenuRadioItem(s_graphics_aniso, 0, 4, null_level_index(k_aniso_levels, 5, s_set.anisotropy), MF_BYPOSITION);
+     CheckMenuRadioItem(s_graphics_shadow, 0, 2, null_level_index(k_shadow_scales, 3, s_set.shadow_scale), MF_BYPOSITION);
+     CheckMenuRadioItem(s_graphics_texture, 0, 1, s_set.texture_lod ? 1 : 0, MF_BYPOSITION);
+-    CheckMenuItem(s_graphics_menu, ID_GRAPHICS_CLOUD_FADE, MF_BYCOMMAND | (s_set.cloud_fade ? MF_CHECKED : MF_UNCHECKED));
+ }
+ 
+ static void null_graphics_menu(HMENU bar)
+@@ -1576,7 +1570,6 @@ static void null_graphics_menu(HMENU bar)
+     AppendMenuW(s_graphics_texture, MF_STRING, ID_GRAPHICS_TEXTURE_TITLE, macross_ui_string("graphics.texture_title"));
+     AppendMenuW(s_graphics_menu, MF_POPUP, (UINT_PTR)s_graphics_texture, macross_ui_string("graphics.texture_sharpness"));
+     AppendMenuW(s_graphics_menu, MF_STRING, ID_GRAPHICS_EXPOSURE_TUNE, macross_ui_string("graphics.exposure_tune"));
+-    AppendMenuW(s_graphics_menu, MF_STRING, ID_GRAPHICS_CLOUD_FADE, macross_ui_string("graphics.cloud_fade"));
+     wchar_t label[128];
+     swprintf(label, ARRAYSIZE(label), L"%.120ls (F7)", macross_ui_string("graphics.menu"));
+     AppendMenuW(bar, MF_POPUP, (UINT_PTR)s_graphics_menu, label);
+@@ -1631,11 +1624,6 @@ static int null_graphics_command(UINT id)
+         s_set.shadow_scale = k_shadow_scales[id - ID_GRAPHICS_SHADOW_1];
+         rsx_live_draw_set_shadow_scale(s_set.shadow_scale);
+         break;
+-    case ID_GRAPHICS_CLOUD_FADE:
+-        key = "cloud_fade=";
+-        s_set.cloud_fade = !s_set.cloud_fade;
+-        rsx_live_draw_set_cloud_fade(s_set.cloud_fade);
+-        break;
+     case ID_GRAPHICS_EXPOSURE_TUNE:
+         null_open_tune(GetActiveWindow());
+         return 1;
+diff --git a/tools/local_build/aim_fix.py b/tools/local_build/aim_fix.py
+index db4a502..5fcb08a 100644
+--- a/tools/local_build/aim_fix.py
++++ b/tools/local_build/aim_fix.py
+@@ -3,9 +3,11 @@ from hashlib import sha256
+ 
+ CALL = "ctx->lr = 0x00246340; func_001A6384(ctx); DRAIN_TRAMPOLINE(ctx);"
+ SAMPLE = """{
+-            // The gun action waits at tick 8. Use the nominal next
+-            // 30 Hz sample (9), even when several pictures share the same tick.
+-            constexpr uint32_t gunClip = 64, recordSize = 40;
++            // The gun action waits at tick 8 while the aim is held (mode 1, clip 64)
++            // or switched on (mode 2, clip 68), with or without a locked enemy.
++            // Use the nominal next 30 Hz sample (9), even when several pictures
++            // share the same tick.
++            constexpr uint32_t heldClip = 64, switchedClip = 68, recordSize = 40;
+             constexpr uint32_t fullWeight = 0x3f800000u; // 1.0f
+             // A late 30 Hz update can overshoot 10 slightly while still
+             // waiting at tick 8. The action tick disambiguates firing.
+@@ -14,12 +16,13 @@ SAMPLE = """{
+             const uint32_t layer = uint32_t(ctx->gpr[3]);
+             uint32_t sample = 0, saved = 0;
+             if (actor == vm_read32(0xB8C500u) &&
+-                vm_read32(actor + 0x44E8) == 3 && vm_read32(actor + 0x455C) &&
+-                vm_read32(actor + 0x4A28) == 8 &&
+-                vm_read32(layer + 4) == gunClip && vm_read32(layer + 12) > gunClip) {
++                vm_read32(actor + 0x44E8) == 3 && vm_read32(actor + 0x4A28) == 8) {
++                const uint32_t mode = vm_read32(actor + 0x4820);
++                const uint32_t clip = vm_read32(layer + 4);
+                 const uint32_t records = vm_read32(layer + 16);
+-                if (records) {
+-                    const uint32_t phase = records + gunClip * recordSize + 4;
++                if ((mode == 1 || mode == 2) && (clip == heldClip || clip == switchedClip) &&
++                    vm_read32(layer + 12) > clip && records) {
++                    const uint32_t phase = records + clip * recordSize + 4;
+                     const uint32_t bits = vm_read32(phase);
+                     // Only the fully blended hold, never the raise or recoil.
+                     if (vm_read32(phase + 4) == fullWeight &&
+diff --git a/tools/local_build/placement_names.py b/tools/local_build/placement_names.py
+new file mode 100644
+index 0000000..15f09ce
+--- /dev/null
++++ b/tools/local_build/placement_names.py
+@@ -0,0 +1,20 @@
++"""Give the units of a mission their names in the language of the game (macross_placement_* in native/macross30/script_text.cpp).
++
++The loaders 00089A94 and 0008C168 read the tables that place the units. Each takes the length of the name (gpr28) from its cell
++(gpr30), gets a block of that size for the unit (gpr26) and copies the name there. task_time.py applies this to ppu_recomp_001.cpp."""
++
++DECLARATIONS = ('extern "C" uint32_t macross_placement_length(uint32_t cell, uint32_t length);\n'
++                'extern "C" void macross_placement_copy(uint32_t block, uint32_t cell);\n')
++LENGTH = '        ctx->gpr[28] = macross_placement_length(uint32_t(ctx->gpr[30]), uint32_t(ctx->gpr[28]));\n'
++COPY = '        macross_placement_copy(vm_read32(ctx->gpr[26] + 0x18), uint32_t(ctx->gpr[30]));\n'
++LOADERS = ('0008A2B8', '0008A308'), ('0008C98C', '0008C9DC')          # the length is known; the name is copied
++
++
++def patch(text):
++    for length, copied in LOADERS:
++        for place, call in ((f'\nloc_{length}:\n', LENGTH), (f'        ctx->lr = 0x{copied}; func_007019D4(ctx); DRAIN_TRAMPOLINE(ctx);\n', COPY)):
++            if text.count(place) != 1:
++                raise ValueError(f'{text.count(place)} places instead of one for {place.strip()}')
++            text = text.replace(place, place + call)
++    first = text.index('\nvoid func_') + 1
++    return text[:first] + DECLARATIONS + text[first:]
+diff --git a/tools/local_build/press_fix.py b/tools/local_build/press_fix.py
+new file mode 100644
+index 0000000..5bcfae7
+--- /dev/null
++++ b/tools/local_build/press_fix.py
+@@ -0,0 +1,33 @@
++"""Hand a button press to the next 30 Hz step of the craft's action and motion (macross_press_* in native/macross30/task_time.h).
++
++The pad record of a craft says "pressed" for one picture. Two timers run the action in steps (two more only count) and one dispatch
++the motion; the command stage 00252CA8 chooses the next action and the next motion behind them. task_time.py applies this to
++ppu_recomp_005.cpp after its verified edits."""
++
++
++def timer(function):
++    head = f'    macross_run_frame_timer(ctx, 0x{function}, ctx->gpr[3] + 0x4A34, [](ppu_context* ctx) {{\n'
++    tail = f'        func_{function}_fixed_tick(ctx);\n        DRAIN_TRAMPOLINE(ctx);\n    }});\n'
++    return head + tail, ('    const uint32_t craft = uint32_t(ctx->gpr[3]);\n    macross_press_begin(ctx->thread_id, craft, 0);\n' + head.replace('[]', '[craft]') +
++                         '        macross_press_step(craft, 0);\n' + tail + '    macross_press_end(craft, 0);\n')
++
++
++def choice(first, last, part):
++    first, last = (f'ctx->lr = 0x{at}; func_{name}(ctx); DRAIN_TRAMPOLINE(ctx);' for at, name in (first, last))
++    return [(first, f'macross_press_choice(uint32_t(ctx->gpr[30]), {part}); {first}'), (last, f'{last} macross_press_chosen(uint32_t(ctx->gpr[30]));')]
++
++
++DISPATCH = 'macross_actor_dispatch(ctx, 0x00247BFCu, uint32_t(ctx->gpr[3]), [actor = uint32_t(ctx->gpr[3])](ppu_context* ctx) { '
++IDLE = '[actor = uint32_t(ctx->gpr[3])](ppu_context*) { if (vm_read32(actor + 0x4D4C)) vm_write8(actor + 0x4D50, 0); });'
++EDITS = [timer('00233A70'), timer('00246450'),
++         (DISPATCH, '{ const uint32_t craft = uint32_t(ctx->gpr[3]); macross_press_begin(ctx->thread_id, craft, 1); ' + DISPATCH + 'macross_press_step(actor, 1); '),
++         (IDLE, IDLE + ' macross_press_end(craft, 1); }'),
++         *choice(('00252F80', '0024C514'), ('00252F88', '00294248'), 0), *choice(('00252DAC', '002523CC'), ('00252DB4', '002AD494'), 1)]
++
++
++def patch(text):
++    for old, new in EDITS:
++        if text.count(old) != 1:
++            raise ValueError(f'{text.count(old)} places instead of one for {old[:70]!r}')
++        text = text.replace(old, new)
++    return text
+diff --git a/tools/local_build/task_time.py b/tools/local_build/task_time.py
+index 76d19b1..54d4aca 100644
+--- a/tools/local_build/task_time.py
++++ b/tools/local_build/task_time.py
+@@ -12,6 +12,13 @@ from pathlib import Path
+ import runpy
+ import sys
+ 
++if __package__:
++    from . import aim_fix, placement_names, press_fix
++else:
++    import aim_fix
++    import placement_names
++    import press_fix
++
+ EDITS = Path(__file__).resolve().parent/'task_time_edits'
+ # lifted unit: (SHA-256 before, after)
+ UNITS = {'000': ('8ff0c844d1fe32aa4b7e50eafca3ce199b56c66712aa7cd4910a4695a1ebf71d',
+@@ -84,13 +91,9 @@ def patch_unit(unit, read):
+         body = body.replace(clock, clock + '\n        const float shake_k = camera_k > 1.0f ? 1.0f : camera_k;')
+         for op in (step, scale, 'if (camera_k != 1.0f) {'):
+             body = body.replace(op, op.replace('camera_k', 'shake_k'))
+-        return text[:start] + body + text[end:]
++        return placement_names.patch(text[:start] + body + text[end:])
+     if unit == '005':
+-        if __package__:
+-            from .aim_fix import patch
+-        else:
+-            from aim_fix import patch
+-        return patch(text)
++        return press_fix.patch(aim_fix.patch(text))
+     return text
+ 
+ 
+diff --git a/tools/local_build/test_aim_fix.py b/tools/local_build/test_aim_fix.py
+index eca3fad..0d3a590 100644
+--- a/tools/local_build/test_aim_fix.py
++++ b/tools/local_build/test_aim_fix.py
+@@ -23,23 +23,32 @@ uint32_t vm_read32(uint32_t a){ return mem.at(a); }
+ void vm_write32(uint32_t a,uint32_t v){mem.at(a)=v;}
+ constexpr uint32_t actor=0x10000, layer=0x20000, records=0x30000, pos=records+64*40+4;
+ uint32_t observed;
+-void func_001A6384(C*){observed=vm_read32(pos);}
++void func_001A6384(C*){observed=vm_read32(records+mem.at(layer+4)*40+4);}
+ #define DRAIN_TRAMPOLINE(c) ((void)0)
+ void render(C* ctx) """ + SAMPLE + """
+ int main(){
+     C ctx{}; ctx.gpr[31]=actor; ctx.gpr[3]=layer;
+     const std::map<uint32_t,uint32_t> base{
+-        {0xB8C500,actor},{actor+0x44e8,3},{actor+0x455c,7},{actor+0x4a28,8},
+-        {layer+4,64},{layer+12,110},{layer+16,records},{pos+4,0x3f800000},{pos,0x41080000}};
+-    auto run=[&](uint32_t key,uint32_t value,bool fix){
+-        mem=base; mem[key]=value; auto before=mem; observed=0;
++        // The aim is held (mode 1) and no enemy is locked.
++        {0xB8C500,actor},{actor+0x44e8,3},{actor+0x455c,0},{actor+0x4820,1},{actor+0x4a28,8},
++        {layer+4,64},{layer+12,110},{layer+16,records},{pos+4,0x3f800000},{pos,0x41080000},
++        {records+62*40+4,0x41080000},{records+62*40+8,0x3f800000},
++        {records+68*40+4,0x41180000},{records+68*40+8,0x3f800000}};
++    auto check=[&](std::map<uint32_t,uint32_t> change,bool fix){
++        mem=base; for(auto [key,value]:change) mem[key]=value;
++        auto before=mem; observed=0;
+         render(&ctx);
+         assert(mem==before);
+-        assert(observed==(fix?0x41100000:mem.at(pos)));
++        assert(observed==(fix?0x41100000:mem.at(records+mem.at(layer+4)*40+4)));
+     };
++    auto run=[&](uint32_t key,uint32_t value,bool fix){ check({{key,value}},fix); };
+     run(pos,0x41080000,true); run(pos,0x41180000,true);
+     run(pos,0x41000000,true); run(pos,0x41208000,true); run(pos,0x41300000,false); run(pos,0x40ffffff,false);
+-    run(0xB8C500,42,false); run(actor+0x44e8,1,false); run(actor+0x455c,0,false);
++    run(0xB8C500,42,false); run(actor+0x44e8,1,false); run(actor+0x455c,7,true);
++    // Only the hold: plain fire (0) and leaving the aim mode (3) run on.
++    run(actor+0x4820,0,false); run(actor+0x4820,3,false);
++    // The aim mode that a button switches on (2) has its own clip.
++    check({{actor+0x4820,2},{layer+4,68}},true);
+     run(actor+0x4a28,9,false); run(layer+4,62,false); run(layer+12,64,false);
+     run(layer+16,0,false); run(pos+4,0x3f000000,false);
+ }
+@@ -61,4 +70,4 @@ if __name__ == "__main__":
+     subprocess.run([args.compiler, *flags], cwd=folder, check=True)
+     binary = folder / ("contract.exe" if os.name == "nt" else "contract")
+     subprocess.run([binary], cwd=folder, check=True)
+-    print("14 guard and restoration checks passed")
++    print("17 guard and restoration checks passed")
+diff --git a/tools/local_build/test_host_exit.py b/tools/local_build/test_host_exit.py
+new file mode 100644
+index 0000000..74a604a
+--- /dev/null
++++ b/tools/local_build/test_host_exit.py
+@@ -0,0 +1,61 @@
++"""The process ends while guest threads still run.
++
++Run from a compiler shell with Python, passing a disposable output directory.
++"""
++from pathlib import Path
++import argparse
++import os
++import subprocess
++
++VENDOR = Path(__file__).resolve().parents[2]/'vendor/ps3recomp-master'
++
++SOURCE = r"""
++#include <atomic>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <thread>
++extern "C" void sys_process_exit(int);
++extern "C" void cellGameExitToShelf(void);
++// A global object of the runtime that a guest thread uses until the very end.
++struct Table {
++    std::atomic<bool> taken_apart{false};
++    ~Table() { taken_apart = true; std::this_thread::sleep_for(std::chrono::milliseconds(300)); }
++} table;
++int main(int, char** argv) {
++    FILE* save = std::fopen(argv[1], "wb");
++    std::fputs("written", save);                       // still in the buffer
++    std::thread([] {
++        while (!table.taken_apart) std::this_thread::yield();
++        std::fputs("used after it was taken apart", stderr);
++        std::abort();
++    }).detach();
++    if (*argv[2] == 's') sys_process_exit(7);
++    cellGameExitToShelf();
++}
++"""
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('output', type=Path)
++    parser.add_argument('--compiler', default='clang-cl.exe')
++    args = parser.parse_args()
++    out = args.output.resolve()
++    out.mkdir(parents=True, exist_ok=True)
++    source, exe, save = out/'host_exit_test.cpp', out/'host_exit_test.exe', out/'save.bin'
++    source.write_text(SOURCE, encoding='utf-8')
++    include = [f'-I{VENDOR/part}' for part in ('include', 'libs/system', 'libs/misc', 'runtime/syscalls', 'runtime/ppu', 'runtime/memory')]
++    subprocess.run([args.compiler, '/nologo', '/std:c++20', '/O2', '/MD', '/EHsc', '-w', *include, f'/Fe:{exe}', f'/Fo:{out}\\', str(source),
++                    str(VENDOR/'libs/system/sysPrxForUser.c'), str(VENDOR/'libs/misc/cellGameExec.c'),
++                    '/link', '/FORCE:UNRESOLVED'], check=True, stdout=subprocess.DEVNULL)   # the guest memory is not needed here
++    for call, code in (('sys_process_exit', 7), ('cellGameExitToShelf', 0)):
++        save.unlink(missing_ok=True)
++        ended = subprocess.run([str(exe), str(save), call], capture_output=True, text=True, timeout=30)
++        assert (ended.returncode, ended.stderr) == (code, ''), (call, ended.returncode, ended.stderr)
++        assert save.read_bytes() == b'written', call
++    print('host exit: threads undisturbed, open files written, code handed over')
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/vendor/ps3recomp-master/include/ps3emu/host_exit.h b/vendor/ps3recomp-master/include/ps3emu/host_exit.h
+new file mode 100644
+index 0000000..f3198a4
+--- /dev/null
++++ b/vendor/ps3recomp-master/include/ps3emu/host_exit.h
+@@ -0,0 +1,27 @@
++/* The end of the process.
++ *
++ * Guest threads cannot be stopped from outside and run until the process is
++ * gone. exit() would take the global objects apart under them: a game window
++ * closed during a film ended in a corrupted heap, because the film was freed
++ * by the closing thread and by the game at the same time. So write out the
++ * open files and end at once; the system frees everything else. */
++#ifndef PS3EMU_HOST_EXIT_H
++#define PS3EMU_HOST_EXIT_H
++
++#include <stdio.h>
++#include <stdlib.h>
++#ifdef _WIN32
++#include <windows.h>
++#endif
++
++static inline void ps3_host_exit(int code)
++{
++    if (getenv("PS3_FTRACE") || getenv("PS3_MILESTONE_OUT")) exit(code);   /* atexit() writes these developer logs */
++    fflush(NULL);
++#ifdef _WIN32
++    TerminateProcess(GetCurrentProcess(), (UINT)code);
++#endif
++    _Exit(code);
++}
++
++#endif
+diff --git a/vendor/ps3recomp-master/libs/misc/cellGameExec.c b/vendor/ps3recomp-master/libs/misc/cellGameExec.c
+index 803865d..9461290 100644
+--- a/vendor/ps3recomp-master/libs/misc/cellGameExec.c
++++ b/vendor/ps3recomp-master/libs/misc/cellGameExec.c
+@@ -10,6 +10,7 @@
+ #include <string.h>
+ #include <stdlib.h>
+ #include <stdint.h>
++#include "ps3emu/host_exit.h"
+ 
+ /* The generic HLE adapter passes GUEST addresses for pointer args; translate
+  * to host pointers for struct/string access and write scalars big-endian. */
+@@ -65,7 +66,7 @@ void cellGameExitToShelf(void)
+                s_exit_param.titleId, s_exit_param.type);
+     }
+ 
+-    exit(0);
++    ps3_host_exit(0);
+ }
+ 
+ s32 cellGameGetBootGameInfo(u32* type, char* dirName, u32* execData)
+diff --git a/vendor/ps3recomp-master/libs/system/sysPrxForUser.c b/vendor/ps3recomp-master/libs/system/sysPrxForUser.c
+index e8b3c03..27fc3e4 100644
+--- a/vendor/ps3recomp-master/libs/system/sysPrxForUser.c
++++ b/vendor/ps3recomp-master/libs/system/sysPrxForUser.c
+@@ -26,6 +26,7 @@
+ #include <sched.h>
+ #include <errno.h>   /* ETIMEDOUT: its value differs per host, so never inline it */
+ #endif
++#include "ps3emu/host_exit.h"
+ 
+ /* ---------------------------------------------------------------------------
+  * Internal: Lightweight mutex table
+@@ -196,7 +197,7 @@ void sys_process_exit(s32 exitcode)
+ #endif
+         }
+     }
+-    exit(exitcode);
++    ps3_host_exit(exitcode);
+ }
+ 
+ s32 sys_process_getpid(void)
+diff --git a/vendor/ps3recomp-master/libs/video/rsx_fp_decompiler.c b/vendor/ps3recomp-master/libs/video/rsx_fp_decompiler.c
+index 22b3829..93a5c71 100644
+--- a/vendor/ps3recomp-master/libs/video/rsx_fp_decompiler.c
++++ b/vendor/ps3recomp-master/libs/video/rsx_fp_decompiler.c
+@@ -88,6 +88,8 @@ static void fp_cal_ret_trace(const u8* program, u32 max_bytes, u32 at,
+ #define FP_SRC_NEGATE       (1u << 17)
+ #define FP_SRC0_ABS         (1u << 29) /* in DWORD1 */
+ #define FP_SRC1_ABS         (1u << 18) /* in DWORD2 */
++#define FP_SRC_CLAMP        4u         /* of the 3-bit modifiers of the sources, DWORD2 @19 @22 @25 (RPCS3 src0..2_prec_mod): saturate.
++                                        * Macross 30 has this one and two that change nothing: half precision and 5, on every NRM. */
+ #define FP_BRANCH           (1u << 31) /* DWORD2 bit31: instruction is a branch */
+ 
+ /* ---- Execution-condition / condition-code fields (SRC0 = DWORD1) ---------
+@@ -396,10 +398,11 @@ typedef struct {
+     int half;
+     int negate;
+     int abs;
++    int clamp;      /* to 0..1, before abs and negate */
+     char swz[5];    /* e.g. "xyzw" */
+ } Src;
+ 
+-static void decode_src(u32 w, int abs_bit, Src* s)
++static void decode_src(u32 w, int abs_bit, u32 modifier, Src* s)
+ {
+     static const char comp[4] = {'x','y','z','w'};
+     s->type   = (w & FP_REG_TYPE_MASK) >> FP_REG_TYPE_SHIFT;
+@@ -407,6 +410,7 @@ static void decode_src(u32 w, int abs_bit, Src* s)
+     s->half   = (w & FP_SRC_HALF) ? 1 : 0;
+     s->negate = (w & FP_SRC_NEGATE) ? 1 : 0;
+     s->abs    = abs_bit ? 1 : 0;
++    s->clamp  = modifier == FP_SRC_CLAMP;
+     for (int i = 0; i < 4; i++)
+         s->swz[i] = comp[(w >> (FP_SRC_SWZ_SHIFT + 2 * i)) & 3];
+     s->swz[4] = '\0';
+@@ -479,6 +483,7 @@ static void emit_src(const Src* s, u32 input_src, int persp, const float* k, int
+     const char* pre = "";
+     const char* post = "";
+     if (s->abs)    { pre = "abs("; post = ")"; }
++    if (s->clamp)  { pre = "saturate("; post = ")"; }
+     if (s->negate) snprintf(buf, bufsz, "-(%s%s%s)", pre, swz, post);
+     else           snprintf(buf, bufsz, "%s%s%s", pre, swz, post);
+ }
+@@ -904,9 +909,9 @@ static int rsx_fp_decompile_internal(
+         else                         cmp_op = "==";  /* exec_eq only */
+ 
+         Src s0, s1, s2;
+-        decode_src(w1, w1 & FP_SRC0_ABS, &s0);
+-        decode_src(w2, w2 & FP_SRC1_ABS, &s1);
+-        decode_src(w3, 0,                &s2);
++        decode_src(w1, w1 & FP_SRC0_ABS, (w2 >> 19) & 7u, &s0);
++        decode_src(w2, w2 & FP_SRC1_ABS, (w2 >> 22) & 7u, &s1);
++        decode_src(w3, 0,                (w2 >> 25) & 7u, &s2);
+ 
+         /* Inline constant: any CONST source pulls the next 16 bytes as a
+          * float4 literal and advances past it. */
+diff --git a/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp b/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp
+index a8a5d0b..0d17966 100644
+--- a/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp
++++ b/vendor/ps3recomp-master/runtime/ppu/ppu_fs.cpp
+@@ -752,6 +752,23 @@ static void cellFsOpendir(ppu_context* ctx)
+     ctx->gpr[3] = CELL_OK;
+ }
+ 
++/* The next entry the title may see. edat_resolve keeps its readable copy "<name>.dec"
++ * beside a protected file; a title that opens everything in a folder took that copy
++ * for one more DLC file at its next start. */
++static struct dirent* next_entry(int fd)
++{
++    for (;;) {
++        errno = 0;
++        struct dirent* e = readdir(g_dirs[fd]);
++        const size_t n = e ? strlen(e->d_name) : 0;
++        if (n <= 4 || strcmp(e->d_name + n - 4, ".dec") != 0) return e;
++        char source[1300];
++        snprintf(source, sizeof source, "%s/%.*s", g_dir_path[fd], (int)(n - 4), e->d_name);
++        if (!edat_is_npd(source)) return e;
++        if (getenv("PS3_FSLOG")) fprintf(stderr, "[fs] own copy '%s' is not listed\n", e->d_name);
++    }
++}
++
+ /* CellFsDirent: d_type(1) d_namlen(1) d_name[256]; total 0x102. */
+ static void cellFsReaddir(ppu_context* ctx)
+ {
+@@ -759,7 +776,7 @@ static void cellFsReaddir(ppu_context* ctx)
+     uint32_t dirent = (uint32_t)ctx->gpr[4];
+     uint32_t nread_ptr = (uint32_t)ctx->gpr[5];
+     if (fd < 0 || fd >= FS_MAX || !g_dirs[fd]) { ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EIO; return; }
+-    struct dirent* e = readdir(g_dirs[fd]);
++    struct dirent* e = next_entry(fd);
+     if (!e) { if (nread_ptr) vm_write64(nread_ptr, 0); ctx->gpr[3] = CELL_OK; return; }
+     char full[1300]; struct stat st;
+     snprintf(full, sizeof full, "%s/%s", g_dir_path[fd], e->d_name);
+@@ -797,8 +814,7 @@ static void cellFsGetDirectoryEntries(ppu_context* ctx)
+     uint32_t count = 0;
+     ctx->gpr[3] = CELL_OK;
+     for (; count < bytes / 312; ++count) {
+-        errno = 0;
+-        struct dirent* entry = readdir(g_dirs[fd]);
++        struct dirent* entry = next_entry((int)fd);
+         if (!entry) {
+             if (errno) ctx->gpr[3] = 0x8001002Bu; // CELL_EIO
+             break;
