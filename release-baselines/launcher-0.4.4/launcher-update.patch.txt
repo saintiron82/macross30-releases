@@ -1,0 +1,784 @@
+diff --git a/tools/launcher-python/USAGE.txt b/tools/launcher-python/USAGE.txt
+index f97f80d..70050e2 100644
+--- a/tools/launcher-python/USAGE.txt
++++ b/tools/launcher-python/USAGE.txt
+@@ -1,4 +1,8 @@
+-Macross 30 Launcher 0.4.3
++Macross 30 Launcher 0.4.4
++
++설치 관리의 세이브 가져오기로 PS3나 RPCS3의 세이브를 빈 번호에 복사합니다. 암호화된 PS3 세이브는 직접 푼 뒤에 가져올 수 있습니다.
++Import saves (in Installation) copies saves of a PS3 or RPCS3 into free slots. Encrypted PS3 saves must be decrypted by you first.
++インストール管理の「セーブを取り込む」で、PS3やRPCS3のセーブを空き番号にコピーします。暗号化されたPS3のセーブは、ご自身で復号してから取り込んでください。
+ 
+ 설치에는 빈 공간 25 GB가 필요합니다. SD 카드와 USB 드라이브(exFAT)에도 설치할 수 있고, 설치 폴더의 경로는 130자까지 쓸 수 있습니다.
+ The installation needs 25 GB of free space. SD cards and USB drives (exFAT) work too, and the path of the installation folder can have up to 130 characters.
+diff --git a/tools/launcher-python/app.py b/tools/launcher-python/app.py
+index 8e14055..e1610b5 100644
+--- a/tools/launcher-python/app.py
++++ b/tools/launcher-python/app.py
+@@ -44,6 +44,7 @@ def has_keyboard_focus(widget):
+ 
+ # The helper names a version that it does not know in Korean, whatever the language of the window is.
+ UNKNOWN_VERSIONS = {'': 'missing', '설치 안 됨': 'missing', '이전 배포본': 'legacyInstall'}
++CHECKS = 'launcherChecking', 'isoHashing', 'checkingInstall'        # messages that are over with the operation
+ 
+ 
+ def installed_text(words, installed):
+@@ -661,6 +662,8 @@ class Launcher(tk.Tk):
+                     self.state, redraw = (self.backend.snapshot() if self.backend.workspace_root else event['state']), True
+                 elif kind == 'worker-done':
+                     self.progress.stop()
++                    if self.message_key in CHECKS:
++                        self.message_key = 'ready'
+                     self.worker_active = False
+                     self.readonly_worker = False
+                     self.state, redraw = self.backend.snapshot(), True
+@@ -1074,6 +1077,10 @@ class Launcher(tk.Tk):
+         ttk.Button(box,text=tr('원본 복원','Restore original','元に戻す'),command=lambda:apply(True)).pack(side='left')
+         ttk.Button(box,text=tr('선택 적용','Apply selection','適用'),command=apply).pack(side='right')
+ 
++    def import_clicked(self):
++        from save_window import SaveWindow
++        SaveWindow(self).grab_set()
++
+     def maintenance_clicked(self):
+         import save_backup
+         words = self.words()
+@@ -1150,9 +1157,11 @@ class Launcher(tk.Tk):
+                 self.on_ui(lambda: messagebox.showinfo(words['installationTools'],text,parent=self))
+             self.run(work)
+         ttk.Button(paths,text=words['openSaves'],command=open_saves).pack(fill='x',pady=2)
++        has_profile = (root/'release-profile.json').is_file()
++        ttk.Button(paths,text=words['importSaves'],command=lambda:switch_to(self.import_clicked),
++                   state='normal' if has_profile and not self.worker_active and not self.state['running'] else 'disabled').pack(fill='x',pady=2)
+         maintenance = ttk.LabelFrame(panel,text=words['verifyCleanup'],padding=12)
+         maintenance.pack(fill='x',pady=(12,0))
+-        has_profile = (root/'release-profile.json').is_file()
+         state = 'normal' if has_profile else 'disabled'
+         help_key = 'cleanHelp' if has_profile else 'maintenanceNeedsInstall'
+         ttk.Button(maintenance,text=words['verifyInstall'],state=state,
+diff --git a/tools/launcher-python/assets/bundle-version.txt b/tools/launcher-python/assets/bundle-version.txt
+index 70d5b25..b300caa 100644
+--- a/tools/launcher-python/assets/bundle-version.txt
++++ b/tools/launcher-python/assets/bundle-version.txt
+@@ -1 +1 @@
+-0.4.3
+\ No newline at end of file
++0.4.4
+\ No newline at end of file
+diff --git a/tools/launcher-python/assets/patch-notes.json b/tools/launcher-python/assets/patch-notes.json
+index 5d1b239..9ff739b 100644
+--- a/tools/launcher-python/assets/patch-notes.json
++++ b/tools/launcher-python/assets/patch-notes.json
+@@ -1,4 +1,19 @@
+ [
++  {
++    "id": "launcher-0.4.4",
++    "component": "launcher",
++    "version": "0.4.4",
++    "title": {
++      "ko": "런처 0.4.4 · 세이브 가져오기",
++      "en": "Launcher 0.4.4 · Save import",
++      "ja": "ランチャー 0.4.4 · セーブの取り込み"
++    },
++    "body": {
++      "ko": "- PS3나 RPCS3의 세이브를 가져올 수 있습니다(설치 관리 > 세이브 가져오기). 암호화된 PS3 세이브는 직접 푼 뒤에 가져오세요.",
++      "en": "- You can import saves from a PS3 or RPCS3 (Installation > Import saves). Encrypted PS3 saves must be decrypted by you first.",
++      "ja": "- PS3やRPCS3のセーブを取り込めるようになりました（インストール管理 > セーブを取り込む）。暗号化されたPS3のセーブは、ご自身で復号してから取り込んでください。"
++    }
++  },
+   {
+     "id": "launcher-0.4.3",
+     "component": "launcher",
+diff --git a/tools/launcher-python/backend.py b/tools/launcher-python/backend.py
+index ce35081..7746c84 100644
+--- a/tools/launcher-python/backend.py
++++ b/tools/launcher-python/backend.py
+@@ -36,7 +36,7 @@ from pack_registry import matches_digest
+ BASE = 'https://github.com/saintiron82/macross30-releases/releases/latest/download/'
+ METADATA_BASE = 'https://raw.githubusercontent.com/saintiron82/macross30-releases/main/channels/stable/'
+ LOCALES = ('ko-KR', 'en-US', 'ja-JP')
+-VERSION = '0.4.3'
++VERSION = '0.4.4'
+ REPORT_ENDPOINT = 'https://macross30-log-relay.saintiron82.workers.dev'
+ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+ EXTERNAL_PROCESS_LOCK = threading.Lock()
+diff --git a/tools/launcher-python/build.ps1 b/tools/launcher-python/build.ps1
+index 6d80854..16a4246 100644
+--- a/tools/launcher-python/build.ps1
++++ b/tools/launcher-python/build.ps1
+@@ -1,4 +1,4 @@
+-param([string]$Output=(Join-Path $PSScriptRoot '../../build/releases/launcher-0.4.3/local'),[string]$HeroPath=(Join-Path $PSScriptRoot 'artwork/interstellar-v1.png'),[string]$ManifestPath=(Join-Path $PSScriptRoot 'assets/preview-manifest.json'),[string]$StatusPath=(Join-Path $PSScriptRoot '../dist/content/STATUS.json'))
++param([string]$Output=(Join-Path $PSScriptRoot '../../build/releases/launcher-0.4.4/local'),[string]$HeroPath=(Join-Path $PSScriptRoot 'artwork/interstellar-v1.png'),[string]$ManifestPath=(Join-Path $PSScriptRoot 'assets/preview-manifest.json'),[string]$StatusPath=(Join-Path $PSScriptRoot '../dist/content/STATUS.json'))
+ $ErrorActionPreference='Stop'
+ $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+ $python=Join-Path $repo '.tools/launcher-python-venv/Scripts/python.exe'
+diff --git a/tools/launcher-python/i18n.py b/tools/launcher-python/i18n.py
+index 9523592..f0f300f 100644
+--- a/tools/launcher-python/i18n.py
++++ b/tools/launcher-python/i18n.py
+@@ -172,6 +172,27 @@ TEXT['ja'].update(installationTools='インストール管理',openSaves='エク
+  installVerified='{count} 個のインストール済みファイルを確認しました。SHA-256 照合は {hashes} 件です。',
+  alreadyCompact='整理が必要な旧ファイルはありません。',cleanedInstall='旧項目を {count} 件整理しました。',
+  keptInstall='追加ファイルがあるため保持した場所')
++TEXT['ko'].update(importSaves='세이브 가져오기…',
++ importHelp='PS3나 RPCS3의 마크로스 30 세이브를 빈 번호에 복사합니다. 기존 세이브와 원본 파일은 바뀌지 않습니다. 암호화된 PS3 세이브는 직접 푼 뒤에 가져올 수 있습니다.',
++ importFolder='폴더 선택…',importZip='ZIP 선택…',importColumns=('저장한 날','내용','상태'),
++ importReady='가져올 수 있음',importLocked='암호화됨 또는 손상됨',importPresent='이미 있음 ({slot}번)',
++ importRun='선택한 세이브 {count}개 가져오기',importWorking='확인하고 있습니다.',importNone='여기에는 이 게임의 세이브가 없습니다.',
++ importDone='{count}개를 가져왔습니다. 저장 데이터 번호: {slots}',importFull='빈 번호가 모자랍니다. 이 게임의 세이브는 99개까지입니다.',
++ importWide='폴더가 너무 큽니다. 세이브가 들어 있는 폴더를 선택하세요.',importRunning='게임이 실행 중입니다. 게임을 끈 뒤 다시 시도하세요.')
++TEXT['en'].update(importSaves='Import saves…',
++ importHelp='Copies Macross 30 saves of a PS3 or RPCS3 into free slots. Your existing saves and the original files are not changed. Encrypted PS3 saves can be imported after you have decrypted them yourself.',
++ importFolder='Choose folder…',importZip='Choose ZIP…',importColumns=('Saved on','Contents','Status'),
++ importReady='Ready to import',importLocked='Encrypted or damaged',importPresent='Already here (no. {slot})',
++ importRun='Import selected saves ({count})',importWorking='Checking…',importNone='No saves of this game were found here.',
++ importDone='Saves imported: {count}. Save data no.: {slots}',importFull='Not enough free slots. This game has room for 99 saves.',
++ importWide='This folder is too large. Choose the folder that contains the saves.',importRunning='The game is running. Close it and try again.')
++TEXT['ja'].update(importSaves='セーブを取り込む…',
++ importHelp='PS3やRPCS3のマクロス30のセーブを空いている番号にコピーします。既存のセーブと元のファイルは変更しません。暗号化されたPS3のセーブは、ご自身で復号した後に取り込めます。',
++ importFolder='フォルダーを選択…',importZip='ZIPを選択…',importColumns=('保存日時','内容','状態'),
++ importReady='取り込めます',importLocked='暗号化または破損',importPresent='取り込み済み（{slot}番）',
++ importRun='選択したセーブを取り込む（{count}件）',importWorking='確認しています。',importNone='ここにはこのゲームのセーブがありません。',
++ importDone='{count}件を取り込みました。セーブデータ番号：{slots}',importFull='空いている番号が足りません。このゲームのセーブは99件までです。',
++ importWide='フォルダーが大きすぎます。セーブが入っているフォルダーを選んでください。',importRunning='ゲームが実行中です。終了してからもう一度お試しください。')
+ TEXT['ko']['isoUnchecked'] = '이 ISO를 검사하려면 다시 검사를 누르세요.'
+ TEXT['en']['isoUnchecked'] = 'Select Check again to inspect this ISO.'
+ TEXT['ja']['isoUnchecked'] = 'このISOを検査するには「再確認」を選んでください。'
+diff --git a/tools/launcher-python/save_import.py b/tools/launcher-python/save_import.py
+new file mode 100644
+index 0000000..c3fd2cd
+--- /dev/null
++++ b/tools/launcher-python/save_import.py
+@@ -0,0 +1,171 @@
++"""Copy saves of this game from a PS3 or an emulator into free slots.
++
++Nothing is decrypted: a save that is still encrypted is only named. Nothing is overwritten, and the source is only read."""
++from dataclasses import dataclass
++import hashlib
++import os
++from pathlib import Path, PurePosixPath
++import re
++import shutil
++import struct
++import time
++import uuid
++import zipfile
++
++import portable_locale
++from release_selection import digest, safe
++
++SAVES = 'play/gamedata/dev_hdd0/home/00000001/savedata'
++NAME = 'BLJS10184_SAVEDATA_'
++SLOTS = 99                                  # the game counts from 00 to 98
++SIZE, START = 605408, b'\0\0\0\x0f'         # of a readable SAVEDATA.BIN
++MOST_FOLDERS = 20000
++
++
++class NoRoom(ValueError):
++    pass
++
++
++class TooWide(ValueError):
++    pass
++
++
++@dataclass
++class Save:
++    place: str                  # below the chosen folder or in the ZIP file
++    number: int                 # its slot where it comes from
++    text: str                   # what the game wrote about it
++    state: str                  # ready, locked (encrypted or damaged) or present (this installation has it in the slot)
++    date: float
++    files: dict
++    slot: int | None = None
++
++
++def folders(source):
++    """-> path, {file name: (size, date, reader)} of every folder in a folder or ZIP file"""
++    if source.is_dir():
++        for count, (parent, _, names) in enumerate(os.walk(source)):
++            if count >= MOST_FOLDERS:
++                raise TooWide('Choose the folder that contains the saves')
++            if len(names) > 1000:
++                continue
++            files = {}
++            for name in names:
++                path = Path(parent, name)
++                if name.upper() in ('PARAM.SFO', 'SAVEDATA.BIN', 'ICON0.PNG') and path.is_file():
++                    files[name.upper()] = (path.stat().st_size, path.stat().st_mtime, path.read_bytes)
++            place = Path(parent).relative_to(source).as_posix()
++            yield source.name if place == '.' else place, files
++        return
++    with zipfile.ZipFile(source) as archive:
++        groups = {}
++        for row in archive.infolist():
++            path = PurePosixPath(row.filename.replace('\\', '/'))
++            if not row.is_dir():
++                groups.setdefault(path.parent.as_posix(), {})[path.name.upper()] = (
++                    row.file_size, time.mktime(row.date_time + (0, 0, -1)), lambda row=row: archive.read(row))
++        for place, files in groups.items():
++            yield source.stem if place == '.' else place, files
++
++
++def entries(sfo):
++    """-> {key: (place, length)} of the values in a PARAM.SFO"""
++    if sfo[:4] != b'\0PSF':
++        raise ValueError('Not a PARAM.SFO')
++    keys, values, count = struct.unpack_from('<3I', sfo, 8)
++    found = {}
++    for i in range(count):
++        key, _, length, _, at = struct.unpack_from('<HHIII', sfo, 20 + 16*i)
++        if values + at + length > len(sfo):
++            raise ValueError('Damaged PARAM.SFO')
++        found[sfo[keys + key:sfo.index(0, keys + key)].decode('ascii')] = (values + at, length)
++    return found
++
++
++def value(sfo, key):
++    at, length = entries(sfo)[key]
++    return sfo[at:at + length].split(b'\0')[0]
++
++
++def renumbered(sfo, slot):
++    """The same PARAM.SFO for another slot: folder name and the number at the end of the subtitle."""
++    data = bytearray(sfo)
++    for key, number in (('SAVEDATA_DIRECTORY', slot), ('SUB_TITLE', slot + 1)):
++        end = entries(sfo)[key][0] + len(value(sfo, key)) if key in entries(sfo) else 0
++        if data[end - 2:end].isdigit():
++            data[end - 2:end] = b'%02d' % number
++    return bytes(data)
++
++
++def slots(root):
++    """-> {number: folder} of the slots in use"""
++    home = safe(root, SAVES)
++    names = [re.fullmatch(NAME + r'(\d\d)', p.name) for p in home.iterdir()] if home.is_dir() else []
++    return {int(name[1]): home/name[0] for name in names if name}
++
++
++def scan(source, root):
++    """-> the saves of this game in a folder or ZIP file"""
++    there = {digest(folder/'SAVEDATA.BIN'): slot for slot, folder in slots(root).items() if (folder/'SAVEDATA.BIN').is_file()}
++    found = []
++    for place, files in folders(Path(source)):
++        if not {'PARAM.SFO', 'SAVEDATA.BIN'} <= set(files) or files['PARAM.SFO'][0] > 65536:
++            continue
++        sfo = files['PARAM.SFO'][2]()
++        try:
++            name = re.fullmatch(NAME + r'(\d\d)', value(sfo, 'SAVEDATA_DIRECTORY').decode('ascii'))
++            text = value(sfo, 'DETAIL').decode('utf-8', 'replace').strip()
++        except (KeyError, ValueError, struct.error):
++            continue
++        if not name:
++            continue
++        size, date, read = files['SAVEDATA.BIN']
++        data = read() if size == SIZE else b''
++        contents = {'SAVEDATA.BIN': data, 'PARAM.SFO': sfo}
++        size, _, read = files.get('ICON0.PNG', (1 << 30, 0, None))
++        if size <= 4 << 20 and (picture := read()).startswith(b'\x89PNG'):
++            contents['ICON0.PNG'] = picture
++        slot = there.get(hashlib.sha256(data).hexdigest())
++        state = 'locked' if data[:4] != START else 'ready' if slot is None else 'present'
++        found.append(Save(place, int(name[1]), text, state, date, contents, slot))
++    return sorted(found, key=lambda save: save.place)
++
++
++def bring(root, saves):
++    """Copy the saves into free slots -> their new numbers. A save keeps its number where that is free."""
++    if any(save.state != 'ready' for save in saves):
++        raise ValueError('This save cannot be read')
++    root = Path(root)
++    with portable_locale.stopped(root):
++        home = safe(root, SAVES)
++        home.mkdir(parents=True, exist_ok=True)
++        free = [number for number in range(SLOTS) if number not in slots(root)]
++        if len(saves) > len(free):
++            raise NoRoom('There is no free save slot')
++        numbers = [None]*len(saves)
++        for i, save in enumerate(saves):
++            if save.number in free:
++                numbers[i] = save.number
++                free.remove(save.number)
++        numbers = [free.pop(0) if number is None else number for number in numbers]
++        for save, slot in zip(saves, numbers):
++            sfo = save.files['PARAM.SFO']
++            contents = {**save.files, 'PARAM.SFO': sfo if slot == save.number else renumbered(sfo, slot),
++                        'PARAM.PFD': b'SAVEDATA.BIN\n'}        # our form: the names of the protected files
++            work = home/('.import-' + uuid.uuid4().hex)         # the game passes over names with a dot
++            work.mkdir()
++            try:
++                for name, data in contents.items():
++                    (work/name).write_bytes(data)
++                    os.utime(work/name, (save.date, save.date))
++                os.rename(work, home/f'{NAME}{slot:02}')
++            except BaseException:
++                shutil.rmtree(work, ignore_errors=True)
++                raise
++        return numbers
++
++
++def summary(text):
++    """The lines that the game wrote about a save in one line, without their names"""
++    first, *rest = [line for line in text.splitlines() if line.strip()] or ['']
++    return ' · '.join([first.lstrip('●').strip(), *(re.split('[：:]', line, maxsplit=1)[-1].strip() for line in rest)])
+diff --git a/tools/launcher-python/save_window.py b/tools/launcher-python/save_window.py
+new file mode 100644
+index 0000000..4e662b4
+--- /dev/null
++++ b/tools/launcher-python/save_window.py
+@@ -0,0 +1,117 @@
++"""The window in which a player copies saves of a PS3 or an emulator into this installation."""
++from pathlib import Path
++import time
++import tkinter as tk
++from tkinter import filedialog, ttk
++import zipfile
++
++import save_import
++
++
++class SaveWindow(tk.Toplevel):
++    def __init__(self, launcher):
++        super().__init__(launcher)
++        self.launcher, self.words, self.saves = launcher, launcher.words(), {}
++        self.root, self.source = Path(launcher.backend.config['folder']), None
++        self.title(self.words['importSaves'].rstrip('…'))
++        self.minsize(930, 400)
++        self.transient(launcher)
++        box = ttk.Frame(self, padding=16)
++        box.pack(fill='both', expand=True)
++        ttk.Label(box, text=self.words['importHelp'], wraplength=890, justify='left').pack(anchor='w')
++        choice = ttk.Frame(box)
++        choice.pack(fill='x', pady=12)
++        self.choices = [ttk.Button(choice, text=self.words['importFolder'], command=self.choose_folder),
++                        ttk.Button(choice, text=self.words['importZip'], command=self.choose_zip)]
++        for button in self.choices:
++            button.pack(side='left', padx=(0, 10))
++        bottom = ttk.Frame(box)
++        bottom.pack(side='bottom', fill='x', pady=(12, 0))
++        self.status = tk.StringVar(self)
++        ttk.Label(bottom, textvariable=self.status, wraplength=560, justify='left').pack(side='left')
++        self.button = ttk.Button(bottom, command=self.bring)
++        self.button.pack(side='right')
++        ttk.Style(self).configure('Saves.Treeview', rowheight=28)
++        self.table = ttk.Treeview(box, columns=('date', 'text', 'state'), show='headings', height=7, style='Saves.Treeview')
++        for column, title, width in zip(self.table['columns'], self.words['importColumns'], (150, 540, 200)):
++            self.table.heading(column, text=title, anchor='w')
++            self.table.column(column, width=width, stretch=column == 'text')
++        bar = ttk.Scrollbar(box, command=self.table.yview)
++        self.table.configure(yscrollcommand=bar.set)
++        bar.pack(side='right', fill='y')
++        self.table.pack(side='left', fill='both', expand=True)
++        self.table.tag_configure('other', foreground='#7a7a7a')
++        self.table.bind('<<TreeviewSelect>>', lambda _: self.selected())
++        self.selected()
++
++    def choose_folder(self):
++        if path := filedialog.askdirectory(parent=self, title=self.words['importFolder']):
++            self.look(path)
++
++    def choose_zip(self):
++        if path := filedialog.askopenfilename(parent=self, title=self.words['importZip'], filetypes=[('ZIP', '*.zip')]):
++            self.look(path)
++
++    def look(self, path):
++        self.source = Path(path)
++        self.work(lambda: None)
++
++    def selected(self):
++        """Only saves that can be read stay selected. -> those"""
++        rows = [row for row in self.table.selection() if self.saves[row].state == 'ready']
++        if len(rows) != len(self.table.selection()):
++            self.table.selection_set(rows)
++        self.button.configure(text=self.words['importRun'].format(count=len(rows)), state='normal' if rows else 'disabled')
++        return [self.saves[row] for row in rows]
++
++    def bring(self):
++        saves = self.selected()
++
++        def copy():
++            numbers = save_import.bring(self.root, saves)
++            return self.words['importDone'].format(count=len(numbers), slots=', '.join(f'{number + 1:02}' for number in sorted(numbers)))
++        self.work(copy)
++
++    def work(self, action):
++        """Do something outside the window thread, then look at the source again."""
++        if not self.winfo_exists():
++            return
++        for button in (*self.choices, self.button):
++            button.configure(state='disabled')
++        self.status.set(self.words['importWorking'])
++        if self.launcher.worker_active:         # the regular look for updates, it ends soon
++            self.after(300, lambda: self.work(action))
++            return
++
++        def run():
++            found, said = None, None
++            try:
++                said = action()
++                found = save_import.scan(self.source, self.root)
++            except save_import.NoRoom:
++                said = self.words['importFull']
++            except save_import.TooWide:
++                said = self.words['importWide']
++            except RuntimeError:            # the installation is locked
++                said = self.words['importRunning']
++            except (OSError, ValueError, zipfile.BadZipFile) as error:
++                said = str(error)
++            self.launcher.on_ui(self.show, found, said)
++        self.launcher.run(run)
++
++    def show(self, found, said):
++        if not self.winfo_exists():
++            return
++        for button in self.choices:
++            button.configure(state='normal')
++        if found is not None:
++            self.saves = {str(number): save for number, save in enumerate(found)}
++            self.table.delete(*self.table.get_children())
++            for row, save in self.saves.items():
++                state = self.words[{'ready': 'importReady', 'locked': 'importLocked', 'present': 'importPresent'}[save.state]]
++                self.table.insert('', 'end', row, tags=() if save.state == 'ready' else ('other',), values=(
++                    time.strftime('%Y-%m-%d %H:%M', time.localtime(save.date)), save_import.summary(save.text),
++                    state.format(slot=f'{(save.slot or 0) + 1:02}')))
++            self.table.selection_set([row for row, save in self.saves.items() if save.state == 'ready'])
++        self.status.set(said or ('' if self.saves else self.words['importNone']))
++        self.selected()
+diff --git a/tools/launcher-python/test_save_import.py b/tools/launcher-python/test_save_import.py
+new file mode 100644
+index 0000000..8b52ed6
+--- /dev/null
++++ b/tools/launcher-python/test_save_import.py
+@@ -0,0 +1,192 @@
++import os
++from pathlib import Path
++import random
++import struct
++import tempfile
++import unittest
++from unittest.mock import patch
++import zipfile
++
++import portable_locale
++import save_import
++from save_import import SAVES
++
++ICON = b'\x89PNG\r\n\x1a\n picture'
++DETAIL = '●9-2 フォールド・エビル\n場所　　　　： ゲフィオン\n主人公レベル： LV50\nプレイ時間　： 55：25：11'
++
++
++def sfo(number, detail=DETAIL, title='BLJS10184', emulator=False, **extra):
++    """PARAM.SFO as a PS3 writes it; an emulator adds keys of its own."""
++    values = {'CATEGORY': ('SD', 4), 'DETAIL': (detail, 1024), 'SAVEDATA_DIRECTORY': (f'{title}_SAVEDATA_{number:02}', 64),
++              'SUB_TITLE': (f'セーブデータ{number + 1:02}', 128), 'TITLE': ('マクロス30～銀河を繋ぐ歌声～', 128), **extra}
++    if emulator:
++        values['RPCS3_BLIST'] = ('SAVEDATA.BIN/ICON0.PNG', 24)
++    rows, keys, data = b'', b'', b''
++    for key, (value, room) in sorted(values.items()):
++        raw = value.encode() + b'\0'
++        rows += struct.pack('<HHIII', len(keys), 0x204, len(raw), room, len(data))
++        keys += key.encode() + b'\0'
++        data += raw.ljust(room, b'\0')
++    keys += bytes(-len(keys) % 4)
++    first = 20 + len(rows)
++    return b'\0PSF' + struct.pack('<4I', 0x101, first, first + len(keys), len(values)) + rows + keys + data
++
++
++def content(seed=0):
++    return (b'\0\0\0\x0f' + seed.to_bytes(4, 'big')).ljust(save_import.SIZE, b'\0')
++
++
++def encrypted(seed=1):
++    return random.Random(seed).randbytes(save_import.SIZE)
++
++
++def files(number, data=None, **changes):
++    return {'PARAM.SFO': sfo(number, **changes), 'ICON0.PNG': ICON, 'SAVEDATA.BIN': content(number) if data is None else data}
++
++
++class SaveImportTests(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory()
++        self.addCleanup(temporary.cleanup)
++        self.folder = Path(temporary.name)
++        self.root, self.source = self.folder/'game', self.folder/'source'
++        self.root.mkdir()
++        self.source.mkdir()
++
++    def put(self, place, contents):
++        folder = self.source/place
++        folder.mkdir(parents=True)
++        for name, data in contents.items():
++            (folder/name).write_bytes(data)
++        return folder
++
++    def own(self, number, seed=99):
++        folder = self.root/SAVES/f'BLJS10184_SAVEDATA_{number:02}'
++        folder.mkdir(parents=True)
++        for name, data in {**files(number, content(seed)), 'PARAM.PFD': b'SAVEDATA.BIN\n'}.items():
++            (folder/name).write_bytes(data)
++
++    def saved(self):
++        home = self.root/SAVES
++        return {p.name: {f.name: f.read_bytes() for f in p.iterdir()} for p in sorted(home.iterdir())} if home.exists() else {}
++
++    def scan(self, source=None):
++        return save_import.scan(source or self.source, self.root)
++
++    def test_saves_of_a_console_and_of_an_emulator_are_found(self):
++        self.put('PS3/SAVEDATA/BLJS10184_SAVEDATA_00', {**files(0), 'PARAM.PFD': b'\0\0\0\0PFDB', '~files_decrypted.txt': b'x'})
++        self.put('dev_hdd0/home/00000001/savedata/BLJS10184_SAVEDATA_01', files(1, emulator=True))
++        found = self.scan()
++        self.assertEqual([(s.number, s.state, s.place) for s in found],
++                         [(0, 'ready', 'PS3/SAVEDATA/BLJS10184_SAVEDATA_00'), (1, 'ready', 'dev_hdd0/home/00000001/savedata/BLJS10184_SAVEDATA_01')])
++        self.assertEqual(found[0].text, DETAIL)
++
++    def test_the_chosen_folder_can_be_the_save_itself(self):
++        folder = self.put('BLJS10184_SAVEDATA_05', files(5))
++        self.assertEqual([(s.number, s.place) for s in self.scan(folder)], [(5, 'BLJS10184_SAVEDATA_05')])
++
++    def test_a_zip_file_gives_the_same(self):
++        archive = self.folder/'saves.zip'
++        with zipfile.ZipFile(archive, 'w') as z:
++            for name, data in files(3).items():
++                z.writestr('savedata/BLJS10184_SAVEDATA_03/' + name, data)
++        found, = self.scan(archive)
++        self.assertEqual((found.number, found.state, found.text), (3, 'ready', DETAIL))
++        self.assertEqual(save_import.bring(self.root, [found]), [3])
++        self.assertEqual(self.saved()['BLJS10184_SAVEDATA_03']['SAVEDATA.BIN'], content(3))
++
++    def test_an_encrypted_save_is_named_but_never_copied(self):
++        self.put('BLJS10184_SAVEDATA_00', files(0, encrypted()))
++        found, = self.scan()
++        self.assertEqual((found.state, found.text), ('locked', DETAIL))
++        with self.assertRaises(ValueError):
++            save_import.bring(self.root, [found])
++        self.assertEqual(self.saved(), {})
++
++    def test_other_folders_are_passed_over(self):
++        self.put('BLJS99999_SAVEDATA_00', files(0, title='BLJS99999'))
++        self.put('BLJS10184_SAVEDATA_01', {'PARAM.SFO': sfo(1)})
++        self.put('BLJS10184_SAVEDATA_02', {**files(2), 'PARAM.SFO': b'\0PSF' + b'\xff'*40})
++        self.put('BLJS10184_SAVEDATA_03', {'SAVEDATA.BIN': content()})
++        self.assertEqual(self.scan(), [])
++
++    def test_a_save_keeps_its_free_number(self):
++        self.put('BLJS10184_SAVEDATA_07', {**files(7), 'PARAM.PFD': b'\0\0\0\0PFDB' + bytes(100), '~files_decrypted.txt': b'x'})
++        self.assertEqual(save_import.bring(self.root, self.scan()), [7])
++        self.assertEqual(self.saved(), {'BLJS10184_SAVEDATA_07': {**files(7), 'PARAM.PFD': b'SAVEDATA.BIN\n'}})
++
++    def test_nothing_is_overwritten(self):
++        self.own(0)
++        before = self.saved()
++        self.put('BLJS10184_SAVEDATA_00', files(0))
++        self.put('BLJS10184_SAVEDATA_01', files(1))
++        self.assertEqual(save_import.bring(self.root, self.scan()), [2, 1])
++        after = self.saved()
++        self.assertEqual(after['BLJS10184_SAVEDATA_00'], before['BLJS10184_SAVEDATA_00'])
++        # the folder name and the number in the subtitle follow the slot, nothing else
++        self.assertEqual(after['BLJS10184_SAVEDATA_02'], {**files(0), 'PARAM.SFO': sfo(2), 'PARAM.PFD': b'SAVEDATA.BIN\n'})
++
++    def test_a_save_that_is_there_already_is_recognised(self):
++        self.own(4, seed=0)
++        self.put('BLJS10184_SAVEDATA_00', files(0))
++        found, = self.scan()
++        self.assertEqual((found.state, found.slot), ('present', 4))
++
++    def test_without_room_nothing_is_written(self):
++        for number in range(save_import.SLOTS - 1):
++            (self.root/SAVES/f'BLJS10184_SAVEDATA_{number:02}').mkdir(parents=True)
++        before = self.saved()
++        self.put('a', files(0))
++        self.put('b', files(1))
++        with self.assertRaises(save_import.NoRoom):
++            save_import.bring(self.root, self.scan())
++        self.assertEqual(self.saved(), before)
++        self.assertEqual(save_import.bring(self.root, self.scan()[:1]), [98])
++
++    def test_an_interrupted_copy_leaves_no_save(self):
++        self.put('BLJS10184_SAVEDATA_00', files(0))
++        found = self.scan()
++        with patch('save_import.os.rename', side_effect=OSError('disk')), self.assertRaises(OSError):
++            save_import.bring(self.root, found)
++        self.assertEqual(self.saved(), {})
++
++    def test_the_picture_is_optional(self):
++        contents = files(0)
++        contents['ICON0.PNG'] = b'no picture'
++        self.put('a', contents)
++        save_import.bring(self.root, self.scan())
++        self.assertEqual(sorted(self.saved()['BLJS10184_SAVEDATA_00']), ['PARAM.PFD', 'PARAM.SFO', 'SAVEDATA.BIN'])
++
++    def test_the_date_of_the_save_stays(self):
++        folder = self.put('a', files(0))
++        os.utime(folder/'SAVEDATA.BIN', (1_400_000_000, 1_400_000_000))
++        save_import.bring(self.root, self.scan())
++        self.assertEqual((self.root/SAVES/'BLJS10184_SAVEDATA_00/SAVEDATA.BIN').stat().st_mtime, 1_400_000_000)
++
++    def test_the_source_is_only_read(self):
++        folder = self.put('a', {**files(0), 'PARAM.PFD': b'PFDB'})
++        before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}
++        save_import.bring(self.root, self.scan())
++        self.assertEqual({p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}, before)
++
++    def test_not_while_the_game_is_running(self):
++        self.put('a', files(0))
++        found = self.scan()
++        with portable_locale.stopped(self.root), self.assertRaises(RuntimeError):
++            save_import.bring(self.root, found)
++        self.assertEqual(self.saved(), {})
++
++    def test_one_line_about_a_save(self):
++        self.assertEqual(save_import.summary(DETAIL), '9-2 フォールド・エビル · ゲフィオン · LV50 · 55：25：11')
++        self.assertEqual(save_import.summary('●1-8 퍼스트 플라이트\n장소: 유리아 군도\n플레이 시간: 04:12:50'), '1-8 퍼스트 플라이트 · 유리아 군도 · 04:12:50')
++        self.assertEqual(save_import.summary(''), '')
++
++    def test_a_whole_drive_is_refused_early(self):
++        for number in range(30):
++            (self.source/str(number)).mkdir()
++        with patch('save_import.MOST_FOLDERS', 20), self.assertRaises(save_import.TooWide):
++            self.scan()
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/test_save_window.py b/tools/launcher-python/test_save_window.py
+new file mode 100644
+index 0000000..e1c9044
+--- /dev/null
++++ b/tools/launcher-python/test_save_window.py
+@@ -0,0 +1,107 @@
++"""The window for the import of saves with real files and real widgets; nothing is shown."""
++from pathlib import Path
++import tempfile
++from types import SimpleNamespace
++import tkinter as tk
++import unittest
++
++import portable_locale
++from i18n import TEXT
++from save_import import SAVES
++from save_window import SaveWindow
++from test_save_import import encrypted, files
++
++
++class SaveWindowTests(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory()
++        self.addCleanup(temporary.cleanup)
++        self.folder = Path(temporary.name)
++        self.game = self.folder/'game'
++        self.game.mkdir()
++        self.launcher = tk.Tk()
++        self.launcher.withdraw()
++        self.addCleanup(self.launcher.destroy)
++        self.language('ko')
++        self.launcher.backend = SimpleNamespace(config=dict(folder=str(self.game)))
++        self.launcher.on_ui = lambda callback, *args: callback(*args)
++        self.launcher.worker_active = False
++        self.launcher.run = lambda callback: callback()
++
++    def language(self, name):
++        self.launcher.words = lambda: TEXT[name]
++
++    def source(self, saves):
++        for number, data in saves.items():
++            folder = self.folder/'source'/f'BLJS10184_SAVEDATA_{number:02}'
++            folder.mkdir(parents=True)
++            for name, content in files(number, data).items():
++                (folder/name).write_bytes(content)
++        return self.folder/'source'
++
++    def rows(self, window):
++        return [window.table.item(row, 'values')[1:] for row in window.table.get_children()]
++
++    def test_readable_saves_are_selected_and_copied(self):
++        window = SaveWindow(self.launcher)
++        window.look(self.source({0: None, 1: encrypted(), 2: None}))
++        line = '9-2 フォールド・エビル · ゲフィオン · LV50 · 55：25：11'
++        self.assertEqual(self.rows(window), [(line, '가져올 수 있음'), (line, '암호화됨 또는 손상됨'), (line, '가져올 수 있음')])
++        self.assertEqual(window.button.cget('text'), '선택한 세이브 2개 가져오기')
++        window.button.invoke()
++        self.assertEqual(sorted(p.name for p in (self.game/SAVES).iterdir()), ['BLJS10184_SAVEDATA_00', 'BLJS10184_SAVEDATA_02'])
++        self.assertEqual([state for _, state in self.rows(window)], ['이미 있음 (01번)', '암호화됨 또는 손상됨', '이미 있음 (03번)'])
++        self.assertEqual(window.status.get(), '2개를 가져왔습니다. 저장 데이터 번호: 01, 03')
++        self.assertEqual(str(window.button.cget('state')), 'disabled')
++
++    def test_only_readable_saves_can_be_selected(self):
++        window = SaveWindow(self.launcher)
++        window.look(self.source({0: None, 1: encrypted()}))
++        window.table.selection_set(window.table.get_children())
++        window.table.update()
++        self.assertEqual(window.table.selection(), window.table.get_children()[:1])
++        window.table.selection_set(())
++        window.table.update()
++        self.assertEqual(str(window.button.cget('state')), 'disabled')
++
++    def test_what_went_wrong_is_said_in_the_window(self):
++        self.language('en')
++        window = SaveWindow(self.launcher)
++        (self.folder/'nothing').mkdir()
++        window.look(self.folder/'nothing')
++        self.assertEqual(window.status.get(), 'No saves of this game were found here.')
++        (self.folder/'bad.zip').write_bytes(b'bad')
++        window.look(self.folder/'bad.zip')
++        self.assertEqual(window.status.get(), 'File is not a zip file')
++        window.look(self.source({0: None}))
++        with portable_locale.stopped(self.game):
++            window.button.invoke()
++        self.assertEqual(window.status.get(), 'The game is running. Close it and try again.')
++        self.assertEqual(str(window.button.cget('state')), 'normal')
++
++    def test_a_choice_during_the_look_for_updates_is_not_lost(self):
++        window = SaveWindow(self.launcher)
++        self.launcher.worker_active = True
++        window.look(self.source({0: None}))
++        self.assertEqual((window.status.get(), self.rows(window)), ('확인하고 있습니다.', []))
++        self.launcher.worker_active = False
++        self.launcher.after(400, self.launcher.quit)
++        self.launcher.mainloop()
++        self.assertEqual(len(self.rows(window)), 1)
++
++    def test_a_closed_window_gets_no_result(self):
++        window = SaveWindow(self.launcher)
++        self.launcher.on_ui = lambda callback, *args: (window.destroy(), callback(*args))
++        window.look(self.source({0: None}))
++
++    def test_every_language_has_every_text(self):
++        keys = {key for key in TEXT['ko'] if key.startswith('import')}
++        self.assertGreater(len(keys), 10)
++        for language in ('en', 'ja'):
++            self.assertLessEqual(keys, set(TEXT[language]))
++            self.language(language)
++            SaveWindow(self.launcher).destroy()
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/launcher-python/test_window_texts.py b/tools/launcher-python/test_window_texts.py
+index e373f01..3899346 100644
+--- a/tools/launcher-python/test_window_texts.py
++++ b/tools/launcher-python/test_window_texts.py
+@@ -24,6 +24,14 @@ class WindowTextTests(unittest.TestCase):
+             self.assertEqual(installed_text(words, {'installed_version': '0.6.0'}), '0.6.0')
+             self.assertEqual(installed_text(words, {'installed_version': 'local'}), 'local')
+ 
++    def test_the_status_line_does_not_go_on_checking_after_the_check(self):
++        for key, after in (('launcherChecking', 'ready'), ('isoHashing', 'ready'), ('checkingInstall', 'ready'),
++                           ('gameExited', 'gameExited'), ('failed', 'failed')):
++            ui = SimpleNamespace(events=queue.Queue(), message_key=key, backend=SimpleNamespace(snapshot=dict), progress=Mock(), render=Mock())
++            ui.events.put({'type': 'worker-done'})
++            Launcher.drain_events(ui)
++            self.assertEqual(ui.message_key, after)
++
+     def test_failure_of_an_operation_is_kept_for_a_report(self):
+         problem = RuntimeError('Language data preparation failed')
+         backend = SimpleNamespace(workspace_root=None, record_failure=Mock())
+diff --git a/tools/launcher-python/version.txt b/tools/launcher-python/version.txt
+index 17b2ccd..6f2743d 100644
+--- a/tools/launcher-python/version.txt
++++ b/tools/launcher-python/version.txt
+@@ -1 +1 @@
+-0.4.3
++0.4.4

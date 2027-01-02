@@ -4,9 +4,9 @@
 
 720p~4K · 게임 0.4.0 최대 프레임 설정: 30 / 60 / 무제한.
 
-**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.3/Macross30-launcher-0.4.3.zip)**
+**[런처 다운로드 / Download launcher / ランチャー](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.4/Macross30-launcher-0.4.4.zip)**
 
-게임 / Game **0.6.0** · 런처 / Launcher **0.4.3**
+게임 / Game **0.6.0** · 런처 / Launcher **0.4.4**
 
 **[English installation and usage guide](README.en.md)** · [Release notes](https://github.com/saintiron82/macross30-releases/releases/tag/v0.6.0) · [Discord](https://discord.gg/WqaaJ6hTmY)
 
@@ -71,3 +71,7 @@ The v0.3.9 tag preserves the frozen language-loader, launcher, installer and too
 - 런처가 있는 폴더나 경로가 긴 폴더에 설치할 때 실패하던 문제를 고쳤습니다.
 - 설치에 실패하면 원인을 표시하고, 빈 공간이 부족하면 설치 전에 알려 줍니다.
 - 수류탄과 설치 폭탄의 공격력 보정이 전투에 적용되지 않던 문제를 고쳤습니다.
+
+## 세이브 가져오기
+
+- PS3나 RPCS3의 세이브를 가져올 수 있습니다(설치 관리 > 세이브 가져오기). 암호화된 PS3 세이브는 직접 푼 뒤에 가져오세요.

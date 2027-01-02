@@ -4,13 +4,13 @@ See the installed and next game versions, and switch using game files and langua
 
 720p to 4K. Game 0.4.0 frame limits: 30 FPS, 60 FPS or Unlimited.
 
-**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.3/Macross30-launcher-0.4.3.zip)**
+**[Download the Windows launcher](https://github.com/saintiron82/macross30-releases/releases/download/v0.4.4/Macross30-launcher-0.4.4.zip)**
 
-Game **0.6.0** · Launcher **0.4.3** · Windows x64 test release.
+Game **0.6.0** · Launcher **0.4.4** · Windows x64 test release.
 
 ## Install and play
 
-1. Download `Macross30-launcher-0.4.3.zip` and extract it to a folder.
+1. Download `Macross30-launcher-0.4.4.zip` and extract it to a folder.
 2. Run `Macross30Launcher.exe`.
 3. Choose **English** as your play language. The launcher display language and game language are separate settings.
 4. Press **Play/Update** and approve the required downloads. The launcher installs the common program and the selected language pack.
@@ -95,3 +95,7 @@ Select **Русский → Play/Update** in your existing launcher. This shorte
 - Fixed installation failing in the launcher's own folder and in folders with long paths.
 - A failed installation now shows the cause, and missing disk space is reported before it starts.
 - Fixed the grenade and planted bomb attack corrections not applying in battle.
+
+## Save import
+
+- You can import saves from a PS3 or RPCS3 (Installation > Import saves). Encrypted PS3 saves must be decrypted by you first.
